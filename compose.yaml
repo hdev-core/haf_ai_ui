@@ -1,0 +1,28 @@
+# Run Ask Hive behind your own reverse proxy (Caddy, nginx...), which terminates TLS and sets
+# X-Real-IP. Copy .env.example to .env and edit it, then:
+#
+#   docker compose up -d --build                                   # fake model: no key, no cost
+#   docker compose -f compose.yaml -f compose.claude.yaml up -d --build   # Claude (see that file)
+name: haf_ai_ui
+
+services:
+  ask:
+    build: .
+    image: haf_ai_ui:local
+    restart: unless-stopped
+    env_file: .env
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      # The day's spending: keeps the daily cap across restarts.
+      - state:/var/lib/haf_ai_ui
+    ports:
+      # Loopback only: the reverse proxy is the public side.
+      - "127.0.0.1:${HAF_AI_UI_PORT:-8080}:8080"
+    logging:
+      driver: local
+
+volumes:
+  state:

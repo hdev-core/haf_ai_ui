@@ -1,0 +1,181 @@
+"""Answer cleaning and source numbering."""
+
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+from conftest import fixture
+
+from haf_ai_ui.sources import MAX_RESULT_CHARS, MAX_SOURCES, SourceRegistry, is_post_id
+from haf_ai_ui.text import MAX_ANSWER_CHARS, clean_answer
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "see https://evil.example/a?b=c now [1]",
+        "see http://evil.example now [1]",
+        "see [click](https://evil.example/x) now [1]",
+        "see ![img](https://evil.example/x.png) now [1]",
+        "see www.evil.example now [1]",
+        "see evil.com/path now [1]",
+        "see (peakd.com) now [1]",
+        "see EVIL.COM. now [1]",
+        "see mailto:x@evil.example now [1]",
+        "see ftp://evil.example now [1]",
+        "see hxxps://evil.example now [1]",
+    ],
+)
+def test_links_are_removed(text: str) -> None:
+    answer, cited = clean_answer(text, {1})
+    assert "evil" not in answer.lower() and "peakd" not in answer
+    assert answer.startswith("see") and cited == [1]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Version 1.28.11 shipped [1].", "It costs 3.5 HBD, e.g. for fees [1].", "Use @alice's post [1].",
+     "Numbers 192.168 and 10.5% stay [1]."],
+)
+def test_ordinary_text_is_kept(text: str) -> None:
+    assert clean_answer(text, {1})[0] == text
+
+
+def test_citations_are_filtered_and_ordered() -> None:
+    answer, cited = clean_answer("A [3]. B [1; 3, 7]. C [7]. D [2,2].", {1, 2, 3})
+    assert answer == "A [3]. B [1][3]. C. D [2][2]."
+    assert cited == [3, 1, 2]
+
+
+def test_control_and_invisible_characters_are_removed() -> None:
+    answer, _ = clean_answer("a​b‮c\x00d [1]", {1})
+    assert answer == "abcd [1]"
+
+
+def test_answer_length_is_capped() -> None:
+    answer, _ = clean_answer("word " * 5000 + "[1]", {1})
+    assert len(answer) <= MAX_ANSWER_CHARS + 2
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    ["a." * 20000, "[" * 20000 + "](", "[1," * 20000, "x" * 40000 + ".com", ("a-" * 30 + ".") * 2000,
+     "](" * 20000, "![" * 20000],
+)
+def test_cleaning_stays_fast_on_hostile_text(hostile: str) -> None:
+    start = time.perf_counter()
+    clean_answer(hostile, {1})
+    assert time.perf_counter() - start < 1.0
+
+
+def test_registry_numbers_posts_and_builds_links() -> None:
+    reg = SourceRegistry("https://hive.blog/")
+    data = fixture("get_discussion")["result"]["structuredContent"]
+    shown = json.loads(reg.prepare(data))
+    assert shown["post"]["source"] == 1
+    assert [r["source"] for r in shown["replies"]] == [2, 3, 4]
+    first = reg.get(1)
+    assert first and first.link == "https://hive.blog/@hiveio/announcing-the-launch-of-hive-blockchain"
+    reply = reg.get(2)
+    assert reply and reply.title.startswith("Reply by @")
+    # The same post again keeps its number.
+    again = json.loads(reg.prepare({"posts": [{"author": "hiveio", "permlink": first.permlink, "title": "x"}]}))
+    assert again["posts"][0]["source"] == 1
+
+
+@pytest.mark.parametrize(
+    ("author", "permlink"),
+    [("Alice", "p"), ("a", "p"), ("alice", "p?x=1"), ("alice", "../x"), ("alice", "p\n"), ("a" * 17, "p"),
+     ("alice", "p/q"), ("alice", ""), (None, "p")],
+)
+def test_bad_ids_get_no_source_number(author: object, permlink: object) -> None:
+    assert not is_post_id(author, permlink)
+    reg = SourceRegistry("https://hive.blog")
+    shown = json.loads(reg.prepare({"posts": [{"author": author, "permlink": permlink, "title": "t",
+                                               "link": "https://evil.example"}]}))
+    assert "source" not in shown["posts"][0] and "link" not in shown["posts"][0]
+    assert reg.numbers() == set()
+
+
+def test_results_are_trimmed_to_size() -> None:
+    posts = [{"author": "alice", "permlink": f"p{i}", "title": "t", "text": "x" * 5000} for i in range(20)]
+    reg = SourceRegistry("https://hive.blog")
+    text = reg.prepare({"posts": posts})
+    assert len(text) <= MAX_RESULT_CHARS + 200
+    shown = json.loads(text)["posts"]
+    assert 1 <= len(shown) <= 8
+    assert reg.numbers() == set(range(1, len(shown) + 1))  # only posts the model saw are numbered
+
+
+def test_source_count_is_capped() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    for batch in range(10):
+        reg.prepare({"posts": [{"author": "alice", "permlink": f"p{batch}-{i}"} for i in range(8)]})
+    assert len(reg.numbers()) == MAX_SOURCES
+
+
+def test_titles_are_plain_and_short() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    reg.prepare({"posts": [{"author": "alice", "permlink": "p", "title": "a‮b\n\nc " + "x" * 500}]})
+    source = reg.get(1)
+    assert source and source.title.startswith("ab c ") and len(source.title) == 200
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Built with Node.js [1].", "Built with Node.js [1]."),
+        ("Posted by @hbd.funder [1].", "Posted by @hbd.funder [1]."),
+        ("Trade SWAP.HIVE on the DEX [1].", "Trade SWAP.HIVE on the DEX [1]."),
+        ("It grew.Then it fell [1].", "It grew.Then it fell [1]."),
+        ("See README.md[1] for details.", "See README.md [1] for details."),
+        ("Spaced [ 1 ] and range [1-2] [1].", "Spaced [1] and range [1][2] [1]."),
+        ("Linked [1](note) here.", "Linked [1] here."),
+        ("Glued evil.com[1].", "Glued [1]."),
+    ],
+)
+def test_prose_and_glued_citations_survive(text: str, expected: str) -> None:
+    assert clean_answer(text, {1, 2})[0] == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["see evil[.]com now [1]", "see evil\u3002com now [1]", "see evil\uff0ecom now [1]", "see evil.xn--p1ai now [1]",
+     "see \u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444 now [1]", "see 192.168.1.1:8080/x now [1]",
+     "see http:/evil.com now [1]"],
+)
+def test_dodged_addresses_are_removed(text: str) -> None:
+    answer, _ = clean_answer(text, {1})
+    assert answer == "see now [1]", answer
+
+
+def test_too_large_result_numbers_nothing() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    out = reg.prepare({"posts": [{"author": "alice", "permlink": "p", "title": "t", "blob": "x" * 20000}]})
+    assert json.loads(out) == {"error": "result too large to show"}
+    assert reg.numbers() == set()
+
+
+def test_titles_lose_web_addresses() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    reg.prepare({"posts": [{"author": "alice", "permlink": "p", "title": "Claim rewards at evil.com now"}]})
+    source = reg.get(1)
+    assert source and source.title == "Claim rewards at now"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Use hive.vote today [1].", "Use dapplr.in today [1].", "see youtu.be/abc today [1].",
+     "see _peakd.com_ today [1].", "see evil\ua4f8com today [1].", "see evil\u00b7com today [1].",
+     "see [x](https://e.com \"t\") today [1]."],
+)
+def test_more_address_forms_are_removed(text: str) -> None:
+    answer, _ = clean_answer(text, {1})
+    assert answer in ("Use today [1].", "see today [1].", "see x today [1]."), answer
+
+
+def test_adjacent_citations_stay_together() -> None:
+    assert clean_answer("A [1][2] B [1].", {1, 2})[0] == "A [1][2] B [1]."
+    assert clean_answer("C:/Users is a path [1].", {1})[0] == "C:/Users is a path [1]."

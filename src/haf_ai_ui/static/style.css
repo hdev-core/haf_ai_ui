@@ -1,0 +1,92 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1d1d1f;
+  --muted: #5f6368;
+  --bg: #ffffff;
+  --panel: #f4f5f7;
+  --accent: #1a5fb4;
+  --border: #8a9099;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e8e8ea;
+    --muted: #a0a4aa;
+    --bg: #16171a;
+    --panel: #212327;
+    --accent: #8ab4f8;
+    --border: #767b84;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 3rem;
+}
+
+h1 { margin: 0 0 0.25rem; font-size: 1.9rem; }
+h2 { font-size: 1.1rem; margin: 1.75rem 0 0.5rem; }
+.lede { margin: 0 0 1.75rem; color: var(--muted); }
+.muted { color: var(--muted); font-size: 0.9rem; }
+
+label { display: block; font-weight: 600; margin-bottom: 0.4rem; }
+
+textarea {
+  width: 100%;
+  padding: 0.7rem 0.8rem;
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  resize: vertical;
+}
+
+textarea:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.row { display: flex; align-items: center; gap: 1rem; margin-top: 0.6rem; }
+
+button {
+  padding: 0.55rem 1.4rem;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+@media (prefers-color-scheme: dark) { button { color: #111; } }
+button:disabled { opacity: 0.6; cursor: progress; }
+
+.notice {
+  padding: 0.6rem 0.8rem;
+  background: var(--panel);
+  border-left: 4px solid var(--accent);
+  border-radius: 4px;
+}
+
+#status { min-height: 1.5rem; margin: 1rem 0 0; }
+#answer p { margin: 0 0 0.8rem; white-space: normal; }
+a { color: var(--accent); }
+a.cite { text-decoration: none; font-size: 0.85em; vertical-align: super; padding: 0 1px; }
+#sources li { margin-bottom: 0.4rem; scroll-margin-top: 1rem; }
+#answer-heading:focus { outline: none; }
+#sources li:target { background: var(--panel); border-radius: 4px; }
+
+footer { margin-top: 2.5rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+footer p { margin: 0.3rem 0; }

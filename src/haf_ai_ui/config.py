@@ -1,0 +1,129 @@
+"""Settings from HAF_AI_UI_* environment variables. Unset and empty both mean the default."""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+PREFIX = "HAF_AI_UI_"
+
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+class ConfigError(ValueError):
+    """A setting has a value the service cannot run with."""
+
+
+def _env(name: str, default: str) -> str:
+    value = os.environ.get(PREFIX + name, "").strip()
+    return value or default
+
+
+def _int(name: str, default: int, lo: int, hi: int) -> int:
+    raw = _env(name, str(default))
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{PREFIX}{name} must be a whole number") from None
+    if not lo <= value <= hi:
+        raise ConfigError(f"{PREFIX}{name} must be between {lo} and {hi}")
+    return value
+
+
+def _float(name: str, default: float, lo: float, hi: float) -> float:
+    raw = _env(name, str(default))
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ConfigError(f"{PREFIX}{name} must be a number") from None
+    if not lo <= value <= hi:
+        raise ConfigError(f"{PREFIX}{name} must be between {lo} and {hi}")
+    return value
+
+
+def _base_url(name: str, default: str, *, allow_path: bool) -> str:
+    """An https URL with no query or fragment (http only for localhost), without a trailing slash."""
+    value = _env(name, default).rstrip("/")
+    parts = urlsplit(value)
+    local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+    if parts.scheme != "https" and not (parts.scheme == "http" and local):
+        raise ConfigError(f"{PREFIX}{name} must be an https URL")
+    if not parts.hostname or parts.query or parts.fragment or parts.username or parts.password:
+        raise ConfigError(f"{PREFIX}{name} must be a plain URL: no query, fragment or credentials")
+    if parts.path and not allow_path:
+        raise ConfigError(f"{PREFIX}{name} must not have a path")
+    return value
+
+
+def _networks(name: str) -> tuple[IPNetwork, ...]:
+    raw = _env(name, "")
+    try:
+        return tuple(ipaddress.ip_network(item.strip(), strict=False) for item in raw.split(",") if item.strip())
+    except ValueError:
+        raise ConfigError(f"{PREFIX}{name} must be a comma-separated list of IP addresses or CIDR ranges") from None
+
+
+@dataclass(frozen=True)
+class Settings:
+    # Where answers come from: a HAF AI MCP endpoint.
+    haf_ai_url: str = "https://testapi.hivescan.info/haf-ai-api/mcp"
+    # The front end every source link opens on, and the name the page shows for it.
+    frontend_url: str = "https://hive.blog"
+    frontend_name: str = "hive.blog"
+    # "fake" (no AI, no key, no cost) or "anthropic".
+    model: str = "fake"
+    model_id: str = "claude-opus-5-5"
+    effort: str = "medium"
+    key_file: str = "/run/secrets/anthropic_key"
+    # Spending and visitor limits.
+    daily_cap_usd: float = 3.0
+    # One visitor may spend at most this share of the daily cap per day, so no one drains it.
+    visitor_share: float = 0.2
+    per_10min: int = 5
+    per_day: int = 20
+    max_concurrent: int = 4
+    # Where the day's spending is kept, so a restart does not reset the cap.
+    state_dir: str = "state"
+    # Proxies whose X-Real-IP header is believed; anyone else is identified by the connecting address.
+    trusted_proxies: tuple[IPNetwork, ...] = ()
+    # Host header allow-list; empty means any host (local development only).
+    allowed_hosts: tuple[str, ...] = ()
+    # Bounds on one question.
+    max_rounds: int = 4
+    max_tool_calls: int = 6
+    max_tokens: int = 2048
+    git_hash: str = "unspecified"
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        frontend_url = _base_url("FRONTEND_URL", cls.frontend_url, allow_path=False)
+        model = _env("MODEL", cls.model)
+        if model not in ("fake", "anthropic"):
+            raise ConfigError(f"{PREFIX}MODEL must be 'fake' or 'anthropic'")
+        effort = _env("EFFORT", cls.effort)
+        if effort not in ("low", "medium", "high", "xhigh", "max"):
+            raise ConfigError(f"{PREFIX}EFFORT must be low, medium, high, xhigh or max")
+        hosts = tuple(h.strip().lower() for h in _env("ALLOWED_HOSTS", "").split(",") if h.strip())
+        return cls(
+            haf_ai_url=_base_url("HAF_AI_URL", cls.haf_ai_url, allow_path=True),
+            frontend_url=frontend_url,
+            frontend_name=_env("FRONTEND_NAME", urlsplit(frontend_url).hostname or frontend_url),
+            model=model,
+            model_id=_env("MODEL_ID", cls.model_id),
+            effort=effort,
+            key_file=_env("ANTHROPIC_KEY_FILE", cls.key_file),
+            daily_cap_usd=_float("DAILY_CAP_USD", cls.daily_cap_usd, 0.0, 1000.0),
+            visitor_share=_float("VISITOR_SHARE", cls.visitor_share, 0.01, 1.0),
+            per_10min=_int("PER_10MIN", cls.per_10min, 1, 1000),
+            per_day=_int("PER_DAY", cls.per_day, 1, 10000),
+            max_concurrent=_int("MAX_CONCURRENT", cls.max_concurrent, 1, 64),
+            state_dir=_env("STATE_DIR", cls.state_dir),
+            trusted_proxies=_networks("TRUSTED_PROXIES"),
+            allowed_hosts=hosts,
+            max_rounds=_int("MAX_ROUNDS", cls.max_rounds, 2, 8),
+            max_tool_calls=_int("MAX_TOOL_CALLS", cls.max_tool_calls, 1, 12),
+            max_tokens=_int("MAX_TOKENS", cls.max_tokens, 256, 8192),
+            git_hash=_env("GIT_HASH", cls.git_hash),
+        )

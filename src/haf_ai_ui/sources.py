@@ -1,0 +1,125 @@
+"""Posts the model has seen, numbered, with links the server builds itself.
+
+The model never sees a URL: every post in a tool result gets a source number instead of HAF AI's
+`link` and `citation` fields, and the model cites those numbers. Only numbered posts can be
+cited, and every link on the page is `<front end>/@author/permlink`, built here from an author and
+permlink that passed the same shape checks HAF AI applies.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from .text import strip_links
+
+# The shapes HAF AI accepts (haf_ai/src/haf_ai/ids.py). \A and \Z: `$` matches before a final newline.
+ACCOUNT_RE = re.compile(r"\A[a-z][a-z0-9.-]{1,15}\Z")
+PERMLINK_RE = re.compile(r"\A[a-z0-9][a-z0-9_.-]{0,255}\Z")
+# Fields that carry URLs; the model gets source numbers instead.
+URL_FIELDS = frozenset({"link", "citation", "url", "parent_link"})
+# At most this many items of any list reach the model, and each post text at most TEXT_CHARS.
+LIST_LIMIT = 8
+TEXT_CHARS = 1500
+SHORT_TEXT_CHARS = 400
+MAX_RESULT_CHARS = 12_000
+MAX_SOURCES = 40
+TITLE_CHARS = 200
+
+
+def is_post_id(author: object, permlink: object) -> bool:
+    return (
+        isinstance(author, str)
+        and isinstance(permlink, str)
+        and bool(ACCOUNT_RE.match(author))
+        and bool(PERMLINK_RE.match(permlink))
+    )
+
+
+@dataclass(frozen=True)
+class Source:
+    n: int
+    author: str
+    permlink: str
+    title: str
+    link: str
+
+    def public(self) -> dict[str, Any]:
+        return {"n": self.n, "title": self.title, "author": self.author, "link": self.link}
+
+
+def _plain(text: str, limit: int) -> str:
+    # Titles are user-written: shown as link labels, so web addresses in them are removed too.
+    return strip_links(text[: limit * 4])[:limit]
+
+
+def _sanitise(value: Any, text_chars: int, list_limit: int) -> Any:
+    if isinstance(value, dict):
+        return {
+            k: (v[:text_chars] if k == "text" and isinstance(v, str) else _sanitise(v, text_chars, list_limit))
+            for k, v in value.items()
+            if k not in URL_FIELDS
+        }
+    if isinstance(value, list):
+        return [_sanitise(v, text_chars, list_limit) for v in value[:list_limit]]
+    return value
+
+
+class SourceRegistry:
+    def __init__(self, frontend_url: str):
+        self.frontend_url = frontend_url.rstrip("/")
+        self._by_id: dict[tuple[str, str], Source] = {}
+        self._by_n: dict[int, Source] = {}
+
+    def numbers(self) -> set[int]:
+        return set(self._by_n)
+
+    def get(self, n: int) -> Source | None:
+        return self._by_n.get(n)
+
+    def _add(self, author: str, permlink: str, title: object) -> int | None:
+        known = self._by_id.get((author, permlink))
+        if known is not None:
+            return known.n
+        if len(self._by_n) >= MAX_SOURCES:
+            return None
+        n = len(self._by_n) + 1
+        shown = _plain(title, TITLE_CHARS) if isinstance(title, str) else ""
+        source = Source(
+            n=n,
+            author=author,
+            permlink=permlink,
+            title=shown or f"Reply by @{author}",
+            link=f"{self.frontend_url}/@{author}/{permlink}",
+        )
+        self._by_id[(author, permlink)] = self._by_n[n] = source
+        return n
+
+    def _number(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            out = {k: self._number(v) for k, v in value.items()}
+            if is_post_id(value.get("author"), value.get("permlink")):
+                n = self._add(value["author"], value["permlink"], value.get("title"))
+                if n is not None:
+                    out["source"] = n
+            return out
+        if isinstance(value, list):
+            return [self._number(v) for v in value]
+        return value
+
+    def prepare(self, data: dict[str, Any]) -> str:
+        """A tool result as the model sees it: no URLs, trimmed to size, posts numbered."""
+        shaped = _sanitise(data, TEXT_CHARS, LIST_LIMIT)
+        if len(json.dumps(shaped, ensure_ascii=False)) > MAX_RESULT_CHARS:
+            shaped = _sanitise(data, SHORT_TEXT_CHARS, LIST_LIMIT)
+        limit = LIST_LIMIT
+        while limit > 1 and len(json.dumps(shaped, ensure_ascii=False)) > MAX_RESULT_CHARS:
+            limit //= 2
+            shaped = _sanitise(data, SHORT_TEXT_CHARS, limit)
+        if len(json.dumps(shaped, ensure_ascii=False)) > MAX_RESULT_CHARS:
+            # Still too big (one huge non-text field): say so rather than send a cut-off JSON.
+            # Nothing is numbered, so no post the model did not see can be cited.
+            return json.dumps({"error": "result too large to show"})
+        return json.dumps(self._number(shaped), ensure_ascii=False)

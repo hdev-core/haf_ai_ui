@@ -1,0 +1,127 @@
+"""Per-visitor limits: a few questions per 10 minutes, a daily total, one question at a time."""
+
+from __future__ import annotations
+
+import calendar
+import ipaddress
+import time
+from collections import OrderedDict, deque
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+
+from .config import IPNetwork
+from .spend import utc_day
+
+WINDOW_S = 600
+
+
+@dataclass(frozen=True)
+class Refusal:
+    code: str  # "one_at_a_time" | "per_10min" | "per_day"
+    message: str
+    retry_after_s: int
+
+
+@dataclass
+class _Visitor:
+    recent: deque[float] = field(default_factory=deque)
+    day: str = ""
+    day_count: int = 0
+    day_spent: float = 0.0
+    busy: bool = False
+
+
+def _seconds_to_utc_midnight(now: float) -> int:
+    t = time.gmtime(now)
+    midnight = calendar.timegm((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0)) + 86400
+    return max(1, int(midnight - now))
+
+
+class VisitorLimits:
+    def __init__(
+        self,
+        per_window: int,
+        per_day: int,
+        *,
+        max_visitors: int = 50_000,
+        clock: Callable[[], float] = time.time,
+    ):
+        self.per_window = per_window
+        self.per_day = per_day
+        self._max_visitors = max_visitors
+        self._clock = clock
+        self._visitors: OrderedDict[str, _Visitor] = OrderedDict()
+
+    def acquire(self, key: str) -> Refusal | None:
+        """Count a question for this visitor, or say why it is refused. Pair with release()."""
+        now = self._clock()
+        visitor = self._visitors.get(key)
+        if visitor is None:
+            self._evict()
+            visitor = _Visitor()
+            self._visitors[key] = visitor
+        self._visitors.move_to_end(key)
+        if visitor.busy:
+            return Refusal("one_at_a_time", "Please wait for your current question to finish.", 5)
+        while visitor.recent and visitor.recent[0] <= now - WINDOW_S:
+            visitor.recent.popleft()
+        today = utc_day(now)
+        if visitor.day != today:
+            visitor.day, visitor.day_count, visitor.day_spent = today, 0, 0.0
+        if visitor.day_count >= self.per_day:
+            return Refusal("per_day", f"You have asked {self.per_day} questions today.", _seconds_to_utc_midnight(now))
+        if len(visitor.recent) >= self.per_window:
+            wait = int(visitor.recent[0] + WINDOW_S - now) + 1
+            return Refusal("per_10min", f"You can ask {self.per_window} questions per 10 minutes.", max(1, wait))
+        visitor.recent.append(now)
+        visitor.day_count += 1
+        visitor.busy = True
+        return None
+
+    def spent_today(self, key: str) -> float:
+        visitor = self._visitors.get(key)
+        return visitor.day_spent if visitor is not None and visitor.day == utc_day(self._clock()) else 0.0
+
+    def charge(self, key: str, cost: float) -> None:
+        """Add a question's cost to the visitor's day (counted against their share of the cap)."""
+        visitor = self._visitors.get(key)
+        if visitor is not None:
+            visitor.day_spent += max(0.0, cost)
+
+    def release(self, key: str) -> None:
+        visitor = self._visitors.get(key)
+        if visitor is not None:
+            visitor.busy = False
+
+    def _evict(self) -> None:
+        # Make room for one more by forgetting the least recently seen visitors not mid-question.
+        while len(self._visitors) >= self._max_visitors:
+            for key, visitor in self._visitors.items():
+                if not visitor.busy:
+                    del self._visitors[key]
+                    break
+            else:
+                return
+
+
+def visitor_key(peer: str | None, real_ips: Sequence[str], trusted: Sequence[IPNetwork]) -> str:
+    """The visitor's address: X-Real-IP only from a trusted proxy, and only if sent exactly once.
+
+    IPv6 visitors are grouped by /56, the block a home subscriber commonly holds, so rotating
+    through addresses (or /64s) in it does not buy more questions.
+    """
+    address = peer or ""
+    try:
+        peer_ip = ipaddress.ip_address(address)
+    except ValueError:
+        return "unknown"
+    if len(real_ips) == 1 and any(peer_ip in net for net in trusted):
+        try:
+            peer_ip = ipaddress.ip_address(real_ips[0].strip())
+        except ValueError:
+            return "unknown"
+    if isinstance(peer_ip, ipaddress.IPv6Address):
+        if peer_ip.ipv4_mapped is not None:
+            return str(peer_ip.ipv4_mapped)
+        return str(ipaddress.IPv6Network((peer_ip, 56), strict=False))
+    return str(peer_ip)

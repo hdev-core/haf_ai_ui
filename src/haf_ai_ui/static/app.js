@@ -1,0 +1,159 @@
+// Ask Hive demo page. Everything from the server is rendered as text; the only links are the
+// source links the server built, and each is checked to point at the configured front end.
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+let config = null;
+
+function setStatus(text) {
+  $("status").textContent = text || "";
+}
+
+function safeLink(href) {
+  if (!config || typeof href !== "string") return null;
+  const base = config.frontend.url.replace(/\/+$/, "") + "/@";
+  return href.startsWith(base) ? href : null;
+}
+
+// The answer text with [n] citations turned into links to the matching source below it.
+function renderAnswer(text, cited) {
+  const box = $("answer");
+  box.replaceChildren();
+  for (const paragraph of text.split(/\n{2,}/)) {
+    const p = document.createElement("p");
+    const lines = paragraph.split("\n");
+    lines.forEach((line, i) => {
+      if (i > 0) p.appendChild(document.createElement("br"));
+      let last = 0;
+      for (const m of line.matchAll(/\[(\d{1,3})\]/g)) {
+        p.appendChild(document.createTextNode(line.slice(last, m.index)));
+        const n = Number(m[1]);
+        if (cited.has(n)) {
+          const a = document.createElement("a");
+          a.href = "#source-" + n;
+          a.className = "cite";
+          a.textContent = "[" + n + "]";
+          p.appendChild(a);
+        }
+        last = m.index + m[0].length;
+      }
+      p.appendChild(document.createTextNode(line.slice(last)));
+    });
+    box.appendChild(p);
+  }
+}
+
+function renderSources(sources) {
+  const list = $("sources");
+  list.replaceChildren();
+  const cited = new Set();
+  for (const s of sources) {
+    const href = safeLink(s.link);
+    if (!href || !Number.isInteger(s.n)) continue;
+    cited.add(s.n);
+    const li = document.createElement("li");
+    li.id = "source-" + s.n;
+    li.value = s.n;
+    const a = document.createElement("a");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer nofollow ugc";
+    a.textContent = s.title || "Untitled post";
+    const by = document.createElement("span");
+    by.className = "muted";
+    by.textContent = " by @" + s.author;
+    li.append(a, by);
+    list.appendChild(li);
+  }
+  return cited;
+}
+
+async function readJson(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null; // a proxy error page, not this server's JSON
+  }
+}
+
+function waitText(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  if (seconds < 90) return " Try again in " + Math.ceil(seconds) + " seconds.";
+  if (seconds < 5400) return " Try again in " + Math.ceil(seconds / 60) + " minutes.";
+  return " Try again in " + Math.ceil(seconds / 3600) + " hours.";
+}
+
+async function loadConfig() {
+  try {
+    const r = await fetch("/api/config", { headers: { Accept: "application/json" } });
+    config = r.ok ? await readJson(r) : null;
+  } catch {
+    config = null;
+  }
+  if (!config) {
+    setStatus("The demo is not reachable right now. Reload the page to try again.");
+    return;
+  }
+  $("links-on").textContent = "Source links open on " + config.frontend.name + ".";
+  $("limits").textContent = "Each visitor can ask " + config.limits.per_10min +
+    " questions per 10 minutes and " + config.limits.per_day + " per day.";
+  if (config.model.kind === "fake") {
+    $("mode").textContent = "Demo mode: no AI model is connected. Answers list the posts a search found.";
+    $("mode").hidden = false;
+  }
+  if (!config.budget_left) {
+    setStatus("The demo's daily budget is used up. It resets at 00:00 UTC.");
+  }
+  $("ask-button").disabled = false;
+}
+
+async function ask(event) {
+  event.preventDefault();
+  const question = $("question").value.trim();
+  if (question.length < 3) {
+    setStatus("Please type a question.");
+    return;
+  }
+  const button = $("ask-button");
+  button.disabled = true;
+  $("result").hidden = true;
+  setStatus("Searching Hive…");
+  try {
+    const r = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    const data = await readJson(r);
+    if (!r.ok || !data) {
+      const error = data && data.error;
+      setStatus(error ? error.message + waitText(error.retry_after_s) : "Something went wrong. Please try again.");
+      return;
+    }
+    if (data.status !== "ok") {
+      setStatus(data.answer);
+      return;
+    }
+    const cited = renderSources(data.sources || []);
+    renderAnswer(data.answer, cited);
+    $("result").hidden = false;
+    const n = cited.size;
+    setStatus("Answer ready, with " + n + (n === 1 ? " source." : " sources."));
+    $("answer-heading").focus();
+  } catch {
+    setStatus("The demo is not reachable right now.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function updateCount() {
+  const n = $("question").value.length;
+  $("char-count").textContent = n > 400 ? n + " / 500" : "";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("ask-form").addEventListener("submit", ask);
+  $("question").addEventListener("input", updateCount);
+  loadConfig();
+});

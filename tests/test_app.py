@@ -1,0 +1,216 @@
+"""The HTTP service: origin, body, limits, headers, config."""
+
+from __future__ import annotations
+
+import ipaddress
+from typing import Any
+
+import pytest
+from conftest import FakeHafAi, ScriptedModel, make_asker, text_turn, tool_turn
+from starlette.testclient import TestClient
+
+from haf_ai_ui.app import MAX_BODY_BYTES, create_app
+from haf_ai_ui.config import Settings
+from haf_ai_ui.limits import VisitorLimits
+from haf_ai_ui.model import FakeModel
+
+HOST = "testserver"
+ORIGIN = {"Origin": f"http://{HOST}"}
+PEER = "203.0.113.9"
+
+
+def client(model: Any = None, *, settings: Settings | None = None, cap: float = 3.0,
+           hafai: FakeHafAi | None = None, **kw: Any) -> TestClient:
+    settings = settings or Settings(git_hash="abc12345")
+    asker = make_asker(model or FakeModel(), hafai or FakeHafAi(), cap=cap)
+    return TestClient(create_app(settings, asker, **kw), client=(PEER, 50000))
+
+
+def ask(c: TestClient, question: str = "how do resource credits work", headers: dict[str, str] | None = None) -> Any:
+    return c.post("/api/ask", json={"question": question}, headers=headers if headers is not None else ORIGIN)
+
+
+def test_ask_returns_answer_and_server_built_links() -> None:
+    r = ask(client())
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "ok" and body["links_open_on"] == "hive.blog"
+    assert all(s["link"].startswith("https://hive.blog/@") for s in body["sources"])
+    assert r.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {"Origin": "https://evil.example"}, {"Origin": "null"}, {"Origin": f"ftp://{HOST}"}]
+)
+def test_cross_origin_or_missing_origin_is_refused(headers: dict[str, str]) -> None:
+    r = ask(client(), headers=headers)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden_origin"
+
+
+def test_content_type_body_size_and_question_shape() -> None:
+    c = client()
+    plain = {**ORIGIN, "content-type": "text/plain"}
+    assert c.post("/api/ask", content=b"question=x", headers=plain).status_code == 415
+    big = b'{"question": "' + b"a" * MAX_BODY_BYTES + b'"}'
+    r = c.post("/api/ask", content=big, headers={**ORIGIN, "content-type": "application/json"})
+    assert r.status_code == 413
+    for bad in ("", "hi", "x" * 501, "​​​"):
+        assert ask(c, bad).status_code == 400
+    assert c.post("/api/ask", json=["q"], headers=ORIGIN).status_code == 400
+    assert c.post("/api/ask", content=b"{", headers={**ORIGIN, "content-type": "application/json"}).status_code == 400
+
+
+def test_visitor_limits_apply_per_address() -> None:
+    limits = VisitorLimits(per_window=2, per_day=20)
+    c = client(limits=limits)
+    assert ask(c).status_code == 200
+    assert ask(c).status_code == 200
+    r = ask(c)
+    assert r.status_code == 429 and r.json()["error"]["code"] == "per_10min"
+    assert int(r.headers["retry-after"]) > 0
+
+
+def test_spoofed_x_real_ip_from_an_untrusted_peer_does_not_buy_questions() -> None:
+    c = client(limits=VisitorLimits(per_window=1, per_day=20))
+    assert ask(c, headers={**ORIGIN, "X-Real-IP": "198.51.100.1"}).status_code == 200
+    assert ask(c, headers={**ORIGIN, "X-Real-IP": "198.51.100.2"}).status_code == 429
+
+
+def test_x_real_ip_from_a_trusted_proxy_separates_visitors() -> None:
+    settings = Settings(trusted_proxies=(ipaddress.ip_network("0.0.0.0/0"), ipaddress.ip_network("::/0")))
+    c = client(settings=settings, limits=VisitorLimits(per_window=1, per_day=20))
+    assert ask(c, headers={**ORIGIN, "X-Real-IP": "198.51.100.1"}).status_code == 200
+    assert ask(c, headers={**ORIGIN, "X-Real-IP": "198.51.100.2"}).status_code == 200
+    assert ask(c, headers={**ORIGIN, "X-Real-IP": "198.51.100.1"}).status_code == 429
+
+
+def test_budget_used_up_refuses_before_counting_the_visitor() -> None:
+    limits = VisitorLimits(per_window=1, per_day=1)
+    c = client(ScriptedModel([], model_id="claude-opus-5-5"), cap=0.0, limits=limits)
+    r = ask(c)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "budget"
+    assert limits.acquire(PEER) is None  # the refused question was not counted
+    assert c.get("/api/config").json()["budget_left"] is False
+
+
+def test_unexpected_error_is_500_and_releases_the_visitor() -> None:
+    def boom(messages: object) -> object:
+        raise RuntimeError("bug")
+
+    limits = VisitorLimits(per_window=5, per_day=20)
+    c = client(ScriptedModel([boom, tool_turn(("search_posts", {"query": "x"})), text_turn("A [1].")]),
+               limits=limits)
+    assert ask(c).status_code == 500
+    assert ask(c).status_code == 200  # not stuck in one_at_a_time
+
+
+def test_config_shows_the_front_end_and_never_the_key() -> None:
+    settings = Settings(frontend_url="https://front.example", frontend_name="Front", key_file="/run/secrets/k")
+    body = client(settings=settings).get("/api/config").json()
+    assert body["frontend"] == {"name": "Front", "url": "https://front.example"}
+    assert body["model"] == {"kind": "fake", "id": "fake"}
+    assert "key" not in str(body).lower()
+
+
+def test_security_headers_and_static_page() -> None:
+    c = client()
+    r = c.get("/")
+    assert r.status_code == 200 and "<title>Ask Hive" in r.text
+    csp = r.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp and "unsafe" not in csp
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "<script>" not in r.text and "onclick" not in r.text  # nothing inline: the CSP forbids it
+    assert c.get("/static/app.js").status_code == 200
+    assert c.get("/health").json() == {"status": "ok"}
+    assert c.get("/version").json() == "abc12345"
+
+
+def test_host_allow_list() -> None:
+    c = client(settings=Settings(allowed_hosts=("ask.example",)))
+    assert c.get("/health").status_code == 400
+    assert c.get("/health", headers={"host": "ask.example"}).status_code == 200
+    assert c.get("/health", headers={"host": "127.0.0.1:8080"}).status_code == 200  # the healthcheck
+
+
+def test_get_on_ask_is_not_allowed() -> None:
+    assert client().get("/api/ask").status_code == 405
+
+
+async def test_busy_when_concurrency_is_full() -> None:
+    import asyncio
+
+    import httpx
+
+    release = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def held(messages: object) -> object:
+        entered.set()
+        await release.wait()
+        return text_turn("none")
+
+    class Held(ScriptedModel):
+        async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Any:
+            return await held(messages)
+
+    asker = make_asker(Held([]), FakeHafAi())
+    app = create_app(Settings(max_concurrent=1), asker)
+    transport = httpx.ASGITransport(app=app, client=("198.51.100.1", 1))
+    async with httpx.AsyncClient(transport=transport, base_url=f"http://{HOST}") as ac:
+        first = asyncio.create_task(ac.post("/api/ask", json={"question": "one?"}, headers=ORIGIN))
+        await entered.wait()
+        second = await ac.post("/api/ask", json={"question": "two?"}, headers=ORIGIN)
+        assert second.status_code == 503 and second.json()["error"]["code"] == "busy"
+        release.set()
+        assert (await first).status_code == 200
+        entered.clear()
+        release.set()
+        third = await ac.post("/api/ask", json={"question": "three?"}, headers=ORIGIN)
+        assert third.status_code == 200  # the slot was freed
+
+
+@pytest.mark.parametrize("origin", [f"http://evil{HOST}", f"http://{HOST}.evil.com", f"http://{HOST}:9999",
+                                    f"http://x@{HOST}"])
+def test_origin_must_equal_the_host_exactly(origin: str) -> None:
+    r = ask(client(), headers={"Origin": origin})
+    assert r.status_code == 403
+
+
+def test_deeply_nested_json_is_a_400() -> None:
+    body = b'{"question": ' + b"[" * 3000 + b"]" * 3000 + b"}"
+    r = client().post("/api/ask", content=body[:MAX_BODY_BYTES],
+                      headers={**ORIGIN, "content-type": "application/json"})
+    assert r.status_code in (400, 413)
+    r = client().post("/api/ask", content=b"[" * 4000, headers={**ORIGIN, "content-type": "application/json"})
+    assert r.status_code == 400
+
+
+def test_a_visitor_cannot_spend_more_than_their_share() -> None:
+    from haf_ai_ui.pricing import Usage
+
+    usage = Usage(0, 15_000)  # $0.30 per call at opus output prices
+    script = [tool_turn(("search_posts", {"query": "x"}), usage=usage, model="claude-opus-5-5"),
+              text_turn("A [1].", usage=usage, model="claude-opus-5-5")] * 3
+    limits = VisitorLimits(per_window=10, per_day=20)
+    c = client(ScriptedModel(script, model_id="claude-opus-5-5"), cap=3.0, limits=limits)
+    assert ask(c).status_code == 200  # spends $0.60 of a $0.60 share (20% of $3)
+    r = ask(c)
+    assert r.status_code == 429 and r.json()["error"]["code"] == "per_day"
+    assert limits.spent_today(PEER) == pytest.approx(0.60)
+    other = ask(c, headers=ORIGIN)  # same peer: still refused
+    assert other.status_code == 429
+
+
+def test_untrusted_x_real_ip_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:
+    c = client(limits=VisitorLimits(per_window=10, per_day=20))
+    with caplog.at_level("WARNING"):
+        ask(c, headers={**ORIGIN, "X-Real-IP": "198.51.100.1"})
+        ask(c, headers={**ORIGIN, "X-Real-IP": "198.51.100.2"})
+    assert sum("X-Real-IP ignored" in r.message for r in caplog.records) == 1
+
+
+def test_the_allowance_check_sizes_the_actual_question() -> None:
+    from conftest import make_asker
+
+    asker = make_asker(ScriptedModel([], model_id="claude-opus-5-5"))
+    assert asker.first_call_bound("\u4e2d" * 500) > asker.first_call_bound("x" * 500)

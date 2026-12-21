@@ -1,0 +1,133 @@
+# CI for Ask Hive (haf_ai_ui), with haf_ai's lanes: lint, test, hadolint, compose check, image
+# build with a smoke test, publish from develop. No job has an Anthropic key: every test runs
+# against the fake model and recorded HAF AI responses.
+name: ci
+
+on:
+  push:
+    branches: [develop]
+    tags: ["[0-9]+.[0-9]+.[0-9]+*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"
+  IMAGE: ghcr.io/${{ github.repository_owner }}/haf_ai_ui
+
+jobs:
+  python-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -c constraints.txt -e ".[dev]"
+      - run: ruff check src tests
+      - run: mypy
+
+  python-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -c constraints.txt -e ".[dev]"
+      - run: pytest -v -rfEs --cov=haf_ai_ui --cov-report=term-missing --cov-fail-under=85
+
+  hadolint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+
+  compose-validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Both compose variants resolve
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          key="$(mktemp)"; echo dummy > "$key"
+          HAF_AI_UI_KEY_PATH="$key" docker compose -f compose.yaml -f compose.claude.yaml config -q
+
+  docker-build:
+    if: github.ref_type != 'tag'
+    needs: [python-lint, python-tests, hadolint, compose-validate]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - id: meta
+        run: |
+          echo "short=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: |
+          docker build \
+            --build-arg BUILD_TIME="${{ steps.meta.outputs.build_time }}" \
+            --build-arg GIT_COMMIT_SHA="${GITHUB_SHA}" \
+            --build-arg GIT_CURRENT_BRANCH="${GITHUB_REF_NAME}" \
+            --build-arg GIT_HASH="${{ steps.meta.outputs.short }}" \
+            -t "${IMAGE}:${{ steps.meta.outputs.short }}" .
+      - name: Smoke test the image (fake model, no network needed for these routes)
+        run: |
+          docker run -d --name smoke --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -p 127.0.0.1:18080:8080 "${IMAGE}:${{ steps.meta.outputs.short }}"
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:18080/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18080/health
+          test "$(curl -fsS http://127.0.0.1:18080/version)" = "\"${{ steps.meta.outputs.short }}\""
+          curl -fsS http://127.0.0.1:18080/ | grep -q "<title>Ask Hive"
+          curl -fsS http://127.0.0.1:18080/api/config | grep -q '"kind":"fake"'
+          # Cross-origin questions are refused.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' \
+            -H 'Content-Type: application/json' -d '{"question":"hello"}' http://127.0.0.1:18080/api/ask)" = 403
+          test "$(docker exec smoke id -u)" = "10001"
+          # With the Claude model, the service must refuse to start without a key file, with a
+          # key file others can read, or with a stray ANTHROPIC_* variable: exit 2 and the reason.
+          img="${IMAGE}:${{ steps.meta.outputs.short }}"
+          refuses() {
+            set +e; out="$(docker run --rm "$@" 2>&1)"; code=$?; set -e
+            echo "$out"; test "$code" = 2 && echo "$out" | grep -q "$REASON"
+          }
+          REASON="is missing" refuses -e HAF_AI_UI_MODEL=anthropic "$img"
+          key="$(mktemp)"; echo "sk-ant-dummy-0123456789abcdef" > "$key"; chmod 644 "$key"
+          REASON="readable by others" refuses -e HAF_AI_UI_MODEL=anthropic \
+            -v "$key:/run/secrets/anthropic_key:ro" "$img"
+          REASON="unset ANTHROPIC_BASE_URL" refuses -e HAF_AI_UI_MODEL=anthropic \
+            -e ANTHROPIC_BASE_URL=https://elsewhere.example "$img"
+          docker rm -f smoke
+      - name: Publish (develop only)
+        if: github.event_name == 'push' && github.ref_name == 'develop'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "${IMAGE}:${{ steps.meta.outputs.short }}"
+          docker tag "${IMAGE}:${{ steps.meta.outputs.short }}" "${IMAGE}:develop"
+          docker push "${IMAGE}:develop"
+
+  release:
+    # Retag the image develop built for this commit; never rebuild.
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          short="${GITHUB_SHA::8}"
+          if ! docker pull "${IMAGE}:${short}"; then
+            echo "no ${IMAGE}:${short}: tag a commit that develop has built" >&2
+            exit 1
+          fi
+          docker tag "${IMAGE}:${short}" "${IMAGE}:${GITHUB_REF_NAME}"
+          docker push "${IMAGE}:${GITHUB_REF_NAME}"
