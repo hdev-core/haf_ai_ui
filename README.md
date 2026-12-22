@@ -100,7 +100,9 @@ would be. Everything around the model (tools, sources, citations, limits, the pa
 
 Each question is a few model calls (search, maybe a follow-up lookup, then the answer), with
 tool results trimmed to 12,000 characters each. The model is `HAF_AI_UI_MODEL_ID`
-(default `claude-opus-5-5`). Prices are in `src/haf_ai_ui/pricing.py`; an unknown model is
+(default `claude-sonnet-5-5`, $2 / $10 per million input / output tokens; a rough estimate is
+$0.05–0.15 per question, to be measured on the first real questions). Prices are in
+`src/haf_ai_ui/pricing.py`; an unknown model is
 counted at the highest known price, so the cap errs towards stopping early.
 
 ## Settings
@@ -113,7 +115,7 @@ All `HAF_AI_UI_*`; unset and empty both mean the default.
 | `FRONTEND_URL` | `https://hive.blog` | Front end the source links open on (https, no path) |
 | `FRONTEND_NAME` | its host name | Name the page shows for it |
 | `MODEL` | `fake` | `fake` or `anthropic` |
-| `MODEL_ID` | `claude-opus-5-5` | Claude model |
+| `MODEL_ID` | `claude-sonnet-5-5` | Claude model |
 | `EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max` |
 | `ANTHROPIC_KEY_FILE` | `/run/secrets/anthropic_key` | File holding the API key |
 | `DAILY_CAP_USD` | `3` | Spending stops for the day at this amount |

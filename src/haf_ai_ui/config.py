@@ -74,7 +74,7 @@ class Settings:
     frontend_name: str = "hive.blog"
     # "fake" (no AI, no key, no cost) or "anthropic".
     model: str = "fake"
-    model_id: str = "claude-opus-5-5"
+    model_id: str = "claude-sonnet-5-5"
     effort: str = "medium"
     key_file: str = "/run/secrets/anthropic_key"
     # Spending and visitor limits.

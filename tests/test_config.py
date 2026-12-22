@@ -10,6 +10,7 @@ from haf_ai_ui.config import ConfigError, Settings
 def test_defaults_are_the_safe_ones(monkeypatch: pytest.MonkeyPatch) -> None:
     s = Settings.from_env()
     assert s.model == "fake" and s.frontend_url == "https://hive.blog" and s.frontend_name == "hive.blog"
+    assert s.model_id == "claude-sonnet-5-5" and s.effort == "medium"
     assert s.daily_cap_usd == 3.0 and (s.per_10min, s.per_day) == (5, 20)
     assert s.trusted_proxies == () and s.allowed_hosts == ()
 
