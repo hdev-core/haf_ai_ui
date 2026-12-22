@@ -113,6 +113,7 @@ All `HAF_AI_UI_*`; unset and empty both mean the default.
 | Variable | Default | Meaning |
 |---|---|---|
 | `HAF_AI_URL` | `https://testapi.hivescan.info/haf-ai-api/mcp` | HAF AI MCP endpoint (the default is a test node with no service promise: point a lasting instance at your own HAF API node) |
+| `CONNECT_URL` | `HAF_AI_URL` | Address `/connect` tells visitors to add to their own Claude; set it when this service reaches HAF AI on an internal address |
 | `FRONTEND_URL` | `https://hive.blog` | Front end the source links open on (https, no path) |
 | `FRONTEND_NAME` | its host name | Name the page shows for it |
 | `MODEL` | `fake` | `fake` or `anthropic` |
@@ -136,6 +137,7 @@ Compose also reads `HAF_AI_UI_PORT` (published loopback port, default 8080) and
 | Path | |
 |---|---|
 | `GET /` | The page |
+| `GET /connect` | How to add HAF AI to your own Claude as a connector (no model, no cost here) |
 | `GET /api/config` | Front end, model kind, limits, whether today's budget has room |
 | `POST /api/ask` | `{"question": "..."}`; the Origin header must match the Host. This keeps other web sites' pages from using it; a script can still send both headers, so the per-visitor limits and the daily cap are what bound such use |
 | `GET /health`, `GET /version` | Liveness and the git hash, as in the HAF apps |

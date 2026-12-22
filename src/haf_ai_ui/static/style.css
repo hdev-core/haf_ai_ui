@@ -90,3 +90,12 @@ a.cite { text-decoration: none; font-size: 0.85em; vertical-align: super; paddin
 
 footer { margin-top: 2.5rem; border-top: 1px solid var(--border); padding-top: 1rem; }
 footer p { margin: 0.3rem 0; }
+
+/* Connect page */
+code, pre { font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+code { padding: 0.1rem 0.3rem; background: var(--panel); border-radius: 4px; overflow-wrap: anywhere; }
+pre { padding: 0.7rem 0.8rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+pre code { padding: 0; background: none; }
+.copy-row { flex-wrap: wrap; }
+.copy-row code { padding: 0.5rem 0.7rem; }
+li { margin-bottom: 0.3rem; }

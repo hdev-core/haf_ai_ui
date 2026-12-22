@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ask Hive in your own Claude</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/connect.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="muted"><a href="/">&larr; Ask Hive</a></p>
+      <h1>Ask Hive in your own Claude</h1>
+      <p class="lede">Add HAF AI to Claude as a connector, and Claude can search and read Hive posts
+        in your own chats, on your own Claude plan. No account or key is needed for HAF AI.</p>
+    </header>
+
+    <h2>The connector address</h2>
+    <div class="row copy-row">
+      <code id="mcp-url">{{MCP_URL}}</code>
+      <button type="button" id="copy-button" hidden>Copy</button>
+    </div>
+    <p id="copy-status" class="muted" role="status" aria-live="polite"></p>
+
+    <h2>Claude on the web and the desktop app</h2>
+    <ol>
+      <li>Open <strong>Customize &rarr; Connectors</strong>, click <strong>+ Add</strong>, then
+        <strong>Add custom connector</strong>.</li>
+      <li>Paste the address above as the server URL, check the name (for example Ask Hive), and
+        choose <strong>No sign-in</strong>.</li>
+      <li>In a chat, click <strong>+</strong> &rarr; <strong>Connectors</strong>, switch Ask Hive on,
+        then ask a question about Hive.</li>
+    </ol>
+    <p class="muted">Custom connectors work on every Claude plan (the free plan allows one). On Team
+      and Enterprise plans an owner adds the connector for the organization, and members then
+      connect to it.</p>
+
+    <h2>Claude Code</h2>
+    <pre><code id="cli-command">claude mcp add --transport http ask-hive '{{MCP_URL}}'</code></pre>
+
+    <h2>What you can ask</h2>
+    <ul>
+      <li>What has the Hive community said about HBD savings?</li>
+      <li>Summarize this discussion and the main points of disagreement (paste a link to a Hive post).</li>
+      <li>What is trending in a community or tag right now?</li>
+      <li>Find posts similar to this one.</li>
+      <li>What has already been written on Hive about my topic, so my post adds something new?</li>
+    </ul>
+
+    <h2>What it can and cannot do</h2>
+    <ul>
+      <li>It reads posts and comments: search by meaning, ranked lists by tag or community,
+        similar posts, and whole discussions.</li>
+      <li>It is read-only. It cannot post, vote or touch a wallet, and it has no balances,
+        voting power or transactions.</li>
+      <li>Post text is written by Hive users. Claude may quote it, so check what matters.</li>
+      <li>HAF AI receives only the searches and post lookups Claude sends, and the network address
+        they come from (used for rate limits): from Claude on the web that is Claude's servers,
+        from Claude Code it is your own computer. It never sees your Claude account or the rest
+        of your chat.</li>
+    </ul>
+
+    <footer>
+      <p class="muted">Data from a <a href="https://github.com/hdev-core/haf_ai" rel="noopener noreferrer">HAF AI</a>
+        node. <a href="https://github.com/hdev-core/haf_ai_ui" rel="noopener noreferrer">Source code</a>.</p>
+    </footer>
+  </main>
+</body>
+</html>

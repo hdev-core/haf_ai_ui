@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import logging
 import time
@@ -16,7 +17,7 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -31,6 +32,7 @@ MAX_BODY_BYTES = 4096
 MIN_QUESTION = 3
 MAX_QUESTION = 500
 STATIC_DIR = str(files("haf_ai_ui") / "static")
+CONNECT_PAGE = (files("haf_ai_ui") / "pages" / "connect.html").read_text(encoding="utf-8")
 
 SECURITY_HEADERS = {
     "content-security-policy": (
@@ -117,6 +119,12 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
     async def index(request: Request) -> Response:
         return FileResponse(f"{STATIC_DIR}/index.html", headers={"cache-control": "no-cache"})
 
+    # The address comes from settings (validated as a plain https URL) and is escaped anyway.
+    connect_page = CONNECT_PAGE.replace("{{MCP_URL}}", html.escape(settings.connect_url or settings.haf_ai_url))
+
+    async def connect(request: Request) -> Response:
+        return HTMLResponse(connect_page, headers={"cache-control": "no-cache"})
+
     async def health(request: Request) -> Response:
         return JSONResponse({"status": "ok"})
 
@@ -199,6 +207,7 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
     return Starlette(
         routes=[
             Route("/", index),
+            Route("/connect", connect),
             Route("/health", health),
             Route("/version", version),
             Route("/api/config", config),

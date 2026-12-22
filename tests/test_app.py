@@ -125,6 +125,44 @@ def test_security_headers_and_static_page() -> None:
     assert c.get("/version").json() == "abc12345"
 
 
+def test_connect_page_shows_the_hafai_address_and_is_linked() -> None:
+    c = client(settings=Settings(haf_ai_url="https://node.example/haf-ai-api/mcp"))
+    r = c.get("/connect")
+    assert r.status_code == 200 and "<title>Ask Hive in your own Claude" in r.text
+    assert r.text.count("https://node.example/haf-ai-api/mcp") == 2  # address box and CLI command
+    assert "{{" not in r.text
+    assert r.headers["content-security-policy"].startswith("default-src 'none'")
+    assert "<script>" not in r.text and "onclick" not in r.text
+    assert r.headers["cache-control"] == "no-cache"
+    # connect.js needs its script tag and these ids; the button stays hidden until the script shows it.
+    assert '<script src="/static/connect.js" defer></script>' in r.text
+    assert '<button type="button" id="copy-button" hidden>' in r.text
+    assert 'id="copy-status"' in r.text
+    js = c.get("/static/connect.js")
+    assert js.status_code == 200
+    for element_id in ("copy-button", "copy-status", "mcp-url"):
+        assert f'getElementById("{element_id}")' in js.text and f'id="{element_id}"' in r.text
+    assert c.get("/static/connect.html").status_code == 404  # the template is not served raw
+    assert 'href="/connect"' in c.get("/").text
+
+
+def test_connect_page_prefers_connect_url_and_escapes_it() -> None:
+    settings = Settings(haf_ai_url="http://internal:8000/mcp", connect_url='https://pub.example/mcp?a=1&b="2"')
+    text = client(settings=settings).get("/connect").text
+    assert "internal" not in text
+    assert "https://pub.example/mcp?a=1&amp;b=&quot;2&quot;" in text and 'b="2"' not in text
+
+
+def test_connect_url_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HAF_AI_UI_HAF_AI_URL", "https://node.example/mcp")
+    assert Settings.from_env().connect_url == "https://node.example/mcp"
+    monkeypatch.setenv("HAF_AI_UI_CONNECT_URL", "https://pub.example/haf-ai-api/mcp/")
+    assert Settings.from_env().connect_url == "https://pub.example/haf-ai-api/mcp"
+    monkeypatch.setenv("HAF_AI_UI_CONNECT_URL", "javascript:alert(1)")
+    with pytest.raises(ValueError):
+        Settings.from_env()
+
+
 def test_host_allow_list() -> None:
     c = client(settings=Settings(allowed_hosts=("ask.example",)))
     assert c.get("/health").status_code == 400

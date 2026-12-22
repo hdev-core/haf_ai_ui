@@ -87,6 +87,7 @@ jobs:
           curl -fsS http://127.0.0.1:18080/health
           test "$(curl -fsS http://127.0.0.1:18080/version)" = "\"${{ steps.meta.outputs.short }}\""
           curl -fsS http://127.0.0.1:18080/ | grep -q "<title>Ask Hive"
+          curl -fsS http://127.0.0.1:18080/connect | grep -q "haf-ai-api/mcp"
           curl -fsS http://127.0.0.1:18080/api/config | grep -q '"kind":"fake"'
           # Cross-origin questions are refused.
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' \

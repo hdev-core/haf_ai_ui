@@ -29,7 +29,7 @@ haf-ai-ui = "haf_ai_ui.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-haf_ai_ui = ["static/*"]
+haf_ai_ui = ["static/*", "pages/*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

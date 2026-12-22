@@ -69,6 +69,9 @@ def _networks(name: str) -> tuple[IPNetwork, ...]:
 class Settings:
     # Where answers come from: a HAF AI MCP endpoint.
     haf_ai_url: str = "https://testapi.hivescan.info/haf-ai-api/mcp"
+    # The HAF AI address the /connect page tells visitors to add to their own Claude. Empty means
+    # haf_ai_url; set it when this service reaches HAF AI on an address visitors cannot use.
+    connect_url: str = ""
     # The front end every source link opens on, and the name the page shows for it.
     frontend_url: str = "https://hive.blog"
     frontend_name: str = "hive.blog"
@@ -106,8 +109,10 @@ class Settings:
         if effort not in ("low", "medium", "high", "xhigh", "max"):
             raise ConfigError(f"{PREFIX}EFFORT must be low, medium, high, xhigh or max")
         hosts = tuple(h.strip().lower() for h in _env("ALLOWED_HOSTS", "").split(",") if h.strip())
+        haf_ai_url = _base_url("HAF_AI_URL", cls.haf_ai_url, allow_path=True)
         return cls(
-            haf_ai_url=_base_url("HAF_AI_URL", cls.haf_ai_url, allow_path=True),
+            haf_ai_url=haf_ai_url,
+            connect_url=_base_url("CONNECT_URL", haf_ai_url, allow_path=True),
             frontend_url=frontend_url,
             frontend_name=_env("FRONTEND_NAME", urlsplit(frontend_url).hostname or frontend_url),
             model=model,
