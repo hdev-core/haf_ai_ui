@@ -252,3 +252,32 @@ def test_the_allowance_check_sizes_the_actual_question() -> None:
 
     asker = make_asker(ScriptedModel([], model_id="claude-opus-5-5"))
     assert asker.first_call_bound("\u4e2d" * 500) > asker.first_call_bound("x" * 500)
+
+
+def test_connect_page_is_served_with_a_slash_and_never_with_a_local_address() -> None:
+    assert client().get("/connect/", follow_redirects=False).status_code == 200
+    local = Settings(haf_ai_url="http://localhost:8000/mcp")
+    assert client(settings=local).get("/connect").status_code == 404
+
+
+@pytest.mark.parametrize("bad", ["https://pub.example/mcp' ; rm -rf ~ '", "https://pub.example/a b", 'https://pub.example/"x"'])
+def test_connect_url_must_not_hold_shell_characters(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    monkeypatch.setenv("HAF_AI_UI_CONNECT_URL", bad)
+    with pytest.raises(ValueError):
+        Settings.from_env()
+
+
+def test_static_files_are_revalidated() -> None:
+    c = client()
+    assert c.get("/static/connect.js").headers["cache-control"] == "no-cache"
+    assert c.get("/").headers["cache-control"] == "no-cache"
+
+
+def test_a_question_that_fails_after_spending_is_still_charged_to_the_visitor() -> None:
+    def boom(messages: object) -> object:
+        raise RuntimeError("bug")
+
+    limits = VisitorLimits(per_window=5, per_day=20)
+    c = client(ScriptedModel([tool_turn(("search_posts", {"query": "x"})), boom]), limits=limits)
+    assert ask(c).status_code == 500
+    assert limits.spent_today(PEER) > 0

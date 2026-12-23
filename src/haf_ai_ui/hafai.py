@@ -42,6 +42,12 @@ def _answer(messages: list[Any], request_id: object) -> dict[str, Any] | None:
     return next((m for m in messages if isinstance(m, dict) and m.get("id") == request_id), None)
 
 
+def _text(result: dict[str, Any]) -> str:
+    content = result.get("content")
+    parts = content if isinstance(content, list) else []
+    return " ".join(p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str))
+
+
 class HafAiClient:
     def __init__(self, url: str, http: httpx.AsyncClient):
         self._url = url
@@ -97,6 +103,10 @@ class HafAiClient:
         """(is_error, structured result). A tool error is a normal answer, not an exception."""
         result = await self._rpc("tools/call", {"name": name, "arguments": arguments})
         data = result.get("structuredContent")
+        if not isinstance(data, dict) and result.get("isError"):
+            # The MCP SDK's own errors (arguments failing the input schema) carry text only: an
+            # invalid argument, for the model to correct, not an outage.
+            return True, {"error": {"code": "invalid_argument", "message": _text(result)[:500]}}
         if not isinstance(data, dict):
             raise HafAiUnavailable(f"{name}: no structured result")
         return bool(result.get("isError")), data

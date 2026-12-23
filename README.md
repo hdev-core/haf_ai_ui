@@ -37,7 +37,8 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
   attempt is counted, and a timed-out call is charged its bound. The day's total survives
   restarts (the service will not start if it cannot write it). Days are UTC.
 - **Visitors are limited.** Per visitor: 5 questions per 10 minutes, 20 per day, one at a time,
-  and at most 20% of the daily cap (IPv6 visitors grouped by /56). `X-Real-IP` is believed only
+  and at most 20% of the daily cap (IPv6 visitors grouped by /56; what a question spends is
+  charged as it is spent, so a question that fails half-way still counts). `X-Real-IP` is believed only
   from `HAF_AI_UI_TRUSTED_PROXIES`. These limits slow abuse; they do not stop someone with many
   addresses, which is why the daily cap exists.
 - **Post text is treated as data.** The model is told that quoted post text is not
@@ -113,7 +114,7 @@ All `HAF_AI_UI_*`; unset and empty both mean the default.
 | Variable | Default | Meaning |
 |---|---|---|
 | `HAF_AI_URL` | `https://testapi.hivescan.info/haf-ai-api/mcp` | HAF AI MCP endpoint (the default is a test node with no service promise: point a lasting instance at your own HAF API node) |
-| `CONNECT_URL` | `HAF_AI_URL` | Address `/connect` tells visitors to add to their own Claude; set it when this service reaches HAF AI on an internal address |
+| `CONNECT_URL` | `HAF_AI_URL` | Address `/connect` tells visitors to add to their own Claude; set it when this service reaches HAF AI on an internal address. No spaces, quotes or brackets (it is shown inside a shell command); with a local address (`http://localhost…`) `/connect` is not served |
 | `FRONTEND_URL` | `https://hive.blog` | Front end the source links open on (https, no path) |
 | `FRONTEND_NAME` | its host name | Name the page shows for it |
 | `MODEL` | `fake` | `fake` or `anthropic` |

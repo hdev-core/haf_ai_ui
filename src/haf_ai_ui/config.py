@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 PREFIX = "HAF_AI_UI_"
 
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 class ConfigError(ValueError):
@@ -46,8 +47,11 @@ def _float(name: str, default: float, lo: float, hi: float) -> float:
 def _base_url(name: str, default: str, *, allow_path: bool) -> str:
     """An https URL with no query or fragment (http only for localhost), without a trailing slash."""
     value = _env(name, default).rstrip("/")
+    if any(c.isspace() or c in "\"'<>\\`^{}|" for c in value):
+        # Shown on the connect page inside a shell command: only URL characters, no quoting.
+        raise ConfigError(f"{PREFIX}{name} must be a URL without spaces, quotes or brackets")
     parts = urlsplit(value)
-    local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+    local = parts.hostname in LOCAL_HOSTS
     if parts.scheme != "https" and not (parts.scheme == "http" and local):
         raise ConfigError(f"{PREFIX}{name} must be an https URL")
     if not parts.hostname or parts.query or parts.fragment or parts.username or parts.password:

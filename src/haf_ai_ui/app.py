@@ -23,7 +23,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .ask import Asker
-from .config import Settings
+from .config import LOCAL_HOSTS, Settings
 from .limits import VisitorLimits, visitor_key
 
 log = logging.getLogger(__name__)
@@ -55,10 +55,16 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
 
+        static = scope.get("path", "").startswith("/static/")
+
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 headers += [(k.encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+                if static and not any(k.lower() == b"cache-control" for k, _ in headers):
+                    # Revalidated on every load (StaticFiles sends ETags): a new release's script
+                    # is used at once, not after a heuristic cache lifetime.
+                    headers.append((b"cache-control", b"no-cache"))
                 message["headers"] = headers
             await send(message)
 
@@ -87,6 +93,11 @@ async def _read_body(request: Request) -> bytes | None:
             return None
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+def _public(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme == "https" and parts.hostname not in LOCAL_HOSTS
 
 
 def _same_origin(request: Request) -> bool:
@@ -119,10 +130,14 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
     async def index(request: Request) -> Response:
         return FileResponse(f"{STATIC_DIR}/index.html", headers={"cache-control": "no-cache"})
 
-    # The address comes from settings (validated as a plain https URL) and is escaped anyway.
-    connect_page = CONNECT_PAGE.replace("{{MCP_URL}}", html.escape(settings.connect_url or settings.haf_ai_url))
+    # The address comes from settings (validated as a plain https URL) and is escaped anyway. A
+    # local address (HAF AI reached on this host) is no use to visitors: the page is not served.
+    connect_url = settings.connect_url or settings.haf_ai_url
+    connect_page = CONNECT_PAGE.replace("{{MCP_URL}}", html.escape(connect_url)) if _public(connect_url) else None
 
     async def connect(request: Request) -> Response:
+        if connect_page is None:
+            return _error(404, "not_found", "Not found.")
         return HTMLResponse(connect_page, headers={"cache-control": "no-cache"})
 
     async def health(request: Request) -> Response:
@@ -172,8 +187,7 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
         state["in_flight"] += 1
         started = time.monotonic()
         try:
-            outcome = await asker.ask(question, max_spend=allowance)
-            limits.charge(key, outcome.cost_usd)
+            outcome = await asker.ask(question, max_spend=allowance, on_spend=lambda cost: limits.charge(key, cost))
         except Exception:
             log.exception("question failed")
             return _error(500, "internal", "Something went wrong.")
@@ -208,6 +222,9 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
         routes=[
             Route("/", index),
             Route("/connect", connect),
+            # Served at both: Starlette's slash redirect would name the scheme it sees, http
+            # behind the TLS proxy.
+            Route("/connect/", connect),
             Route("/health", health),
             Route("/version", version),
             Route("/api/config", config),

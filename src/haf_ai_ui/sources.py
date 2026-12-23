@@ -19,7 +19,7 @@ from .text import strip_links
 ACCOUNT_RE = re.compile(r"\A[a-z][a-z0-9.-]{1,15}\Z")
 PERMLINK_RE = re.compile(r"\A[a-z0-9][a-z0-9_.-]{0,255}\Z")
 # Fields that carry URLs; the model gets source numbers instead.
-URL_FIELDS = frozenset({"link", "citation", "url", "parent_link"})
+URL_FIELDS = frozenset({"link", "citation", "url", "parent_link", "resolved_from"})
 # At most this many items of any list reach the model, and each post text at most TEXT_CHARS.
 LIST_LIMIT = 8
 TEXT_CHARS = 1500
