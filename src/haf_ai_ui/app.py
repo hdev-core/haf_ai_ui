@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import html
 import ipaddress
 import json
 import logging
 import re
+import secrets
 import socket
 import time
 from collections.abc import AsyncIterator
@@ -27,7 +29,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .ask import Asker
 from .config import LOCAL_HOSTS, Settings
-from .limits import VisitorLimits, visitor_key
+from .limits import VisitorLimits, forwarded_address, visitor_address, visitor_key
 
 log = logging.getLogger(__name__)
 
@@ -149,6 +151,9 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
                lifespan_resources: list[Any] | None = None) -> Starlette:
     limits = limits or VisitorLimits(settings.per_10min, settings.per_day)
     state = {"in_flight": 0, "warned_untrusted_ip": False}
+    # Keys the visitor ids in the log: a plain hash of an address is reversed by trying them all.
+    # New each start, so ids are comparable within one run only.
+    log_key = secrets.token_bytes(16)
 
     async def index(request: Request) -> Response:
         return FileResponse(f"{STATIC_DIR}/index.html", headers={"cache-control": "no-cache"})
@@ -211,15 +216,18 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
         state["in_flight"] += 1
         started = time.monotonic()
         try:
-            outcome = await asker.ask(question, max_spend=allowance, on_spend=lambda cost: limits.charge(key, cost))
+            address = visitor_address(client, real_ips, settings.trusted_proxies)
+            forwarded = forwarded_address(address) if settings.forward_visitor_ip and address is not None else None
+            outcome = await asker.ask(question, max_spend=allowance,
+                                      on_spend=lambda cost: limits.charge(key, cost), visitor=forwarded)
         except Exception:
             log.exception("question failed")
             return _error(500, "internal", "Something went wrong.")
         finally:
             state["in_flight"] -= 1
             limits.release(key)
-        # No address and no question text in the log: a short hash tells visitors apart.
-        visitor = hashlib.sha256(key.encode()).hexdigest()[:10]
+        # No address and no question text in the log: a short keyed hash tells visitors apart.
+        visitor = hmac.new(log_key, key.encode(), hashlib.sha256).hexdigest()[:10]
         log.info("ask visitor=%s status=%s tools=%d cost=%.5f secs=%.1f", visitor, outcome.status,
                  outcome.tool_calls, outcome.cost_usd, time.monotonic() - started)
         return JSONResponse({
@@ -242,12 +250,11 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
         # Loopback names stay allowed for the container's own healthcheck.
         hosts = [*settings.allowed_hosts, "localhost", "127.0.0.1", "[::1]"]
         middleware.append(Middleware(TrustedHostMiddleware, allowed_hosts=hosts))
-    return Starlette(
+    app = Starlette(
         routes=[
             Route("/", index),
             Route("/connect", connect),
-            # Served at both: Starlette's slash redirect would name the scheme it sees, http
-            # behind the TLS proxy.
+            # Served at both: slash redirects are off (below).
             Route("/connect/", connect),
             Route("/health", health),
             Route("/version", version),
@@ -258,3 +265,7 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
         middleware=middleware,
         lifespan=lifespan,
     )
+    # Starlette's slash redirect names the scheme it sees: http, behind the TLS proxy. A path
+    # with or without a stray slash is a 404 instead.
+    app.router.redirect_slashes = False
+    return app

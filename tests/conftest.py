@@ -33,16 +33,21 @@ class FakeHafAi:
     sse: bool = False
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     override: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # X-Real-IP of each tools/call (None: not sent).
+    real_ips: list[str | None] = field(default_factory=list)
+    list_real_ips: list[str | None] = field(default_factory=list)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             return httpx.Response(503, text="down")
         msg = json.loads(request.content)
         if msg["method"] == "tools/list":
+            self.list_real_ips.append(request.headers.get("x-real-ip"))
             body = fixture("tools_list")
         else:
             name, args = msg["params"]["name"], msg["params"]["arguments"]
             self.calls.append((name, args))
+            self.real_ips.append(request.headers.get("x-real-ip"))
             if name in self.override:
                 body = {"jsonrpc": "2.0", "id": msg["id"], "result": self.override[name]}
             elif (FIXTURES / f"{name}.json").exists():

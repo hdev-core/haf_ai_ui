@@ -126,6 +126,8 @@ All `HAF_AI_UI_*`; unset and empty both mean the default.
 | `PER_10MIN` / `PER_DAY` | `5` / `20` | Questions per visitor |
 | `MAX_CONCURRENT` | `4` | Questions answered at once, all visitors together |
 | `TRUSTED_PROXIES` | none | IPs or CIDR ranges whose `X-Real-IP` is believed |
+| `FORWARD_VISITOR_IP` | `false` | `true` sends each visitor's address (an IPv6 visitor's /64) to HAF AI as `X-Real-IP` with every tool call, so HAF AI limits visitors one by one instead of all of Ask Hive as one client. It only takes effect where the node keeps that header from this server: HAF AI reached directly with this server in `HAF_AI_TRUSTED_PROXIES`, or a node whose Caddy has a rule for this server's address (testapi.hivescan.info has one for ask.hivescan.info). A stock haf_api_node's Caddy replaces the header. Such a rule trusts every program on this server's address, not only Ask Hive: use it only where you run that server. Only for a node you run or trust with visitors' addresses |
+| `HAFAI_CALLS_PER_MIN` / `HAFAI_SEARCHES_PER_MIN` | `60` / `10` | HAF AI tool calls (and searches among them) per minute, all visitors together; past them the model is told the demo is busy. They match HAF AI's per-client limits, so forwarding addresses does not let Ask Hive take more of a node than it could before |
 | `ALLOWED_HOSTS` | any | Host names the page is served under |
 | `STATE_DIR` | `state` (`/var/lib/haf_ai_ui` in the image) | Where the day's spending is kept |
 | `MAX_ROUNDS` / `MAX_TOOL_CALLS` / `MAX_TOKENS` | `4` / `6` / `2048` | Bounds on one question |
