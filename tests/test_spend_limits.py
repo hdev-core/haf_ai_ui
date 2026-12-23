@@ -209,10 +209,14 @@ def test_the_call_budget_caps_calls_and_searches_per_minute() -> None:
     assert budget.take(search=True)
 
 
-async def test_a_spent_call_budget_tells_the_model_the_demo_is_busy() -> None:
+# similar_posts counts too: HAF AI's per-client search limit counts both, so Ask Hive must
+# refuse first, with its own busy answer, not pass HAF AI's rate_limited on.
+@pytest.mark.parametrize(
+    "second", [("search_posts", {"query": "b"}), ("similar_posts", {"author": "a", "permlink": "p"})]
+)
+async def test_a_spent_call_budget_tells_the_model_the_demo_is_busy(second: tuple[str, dict[str, str]]) -> None:
     hafai = FakeHafAi()
-    model = ScriptedModel([tool_turn(("search_posts", {"query": "a"}), ("search_posts", {"query": "b"})),
-                           text_turn("done")])
+    model = ScriptedModel([tool_turn(("search_posts", {"query": "a"}), second), text_turn("done")])
     asker = make_asker(model, hafai)
     asker.call_budget = CallBudget(10, 1)
     await asker.ask("how do resource credits work")

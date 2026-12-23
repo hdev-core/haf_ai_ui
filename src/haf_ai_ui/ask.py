@@ -62,6 +62,9 @@ TOOL_DESCRIPTIONS = {
     ),
 }
 EXPOSED_TOOLS = tuple(sorted(TOOL_DESCRIPTIONS))
+# The tools HAF AI's per-client search limit counts (haf_ai web.py SEARCH_TOOLS, kept the
+# same by hand): each runs a HiveSense vector search.
+SEARCH_TOOLS = frozenset({"search_posts", "similar_posts"})
 # Caps on the model's arguments, so one call cannot ask for more than the page can use.
 _ARG_CAPS = {"limit": LIST_LIMIT, "max_replies": LIST_LIMIT, "reply_chars": 600}
 # Stop reasons that mean the answer is complete.
@@ -235,7 +238,7 @@ class Asker:
         args = clamp_arguments(arguments)
         if args is None:
             return json.dumps({"error": "arguments must be an object"}), True
-        if self.call_budget is not None and not self.call_budget.take(search=name == "search_posts"):
+        if self.call_budget is not None and not self.call_budget.take(search=name in SEARCH_TOOLS):
             return _BUSY, True
         try:
             is_error, data = await self.hafai.call_tool(name, args, visitor)
