@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import html
+import ipaddress
 import json
 import logging
+import re
+import socket
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,7 +26,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .ask import Asker
-from .config import Settings
+from .config import LOCAL_HOSTS, Settings
 from .limits import VisitorLimits, visitor_key
 
 log = logging.getLogger(__name__)
@@ -55,10 +58,16 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
 
+        static = scope.get("path", "").startswith("/static/")
+
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 headers += [(k.encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+                if static and not any(k.lower() == b"cache-control" for k, _ in headers):
+                    # Revalidated on every load (StaticFiles sends ETags): a new release's script
+                    # is used at once, not after a heuristic cache lifetime.
+                    headers.append((b"cache-control", b"no-cache"))
                 message["headers"] = headers
             await send(message)
 
@@ -87,6 +96,31 @@ async def _read_body(request: Request) -> bytes | None:
             return None
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+_NUMERIC_HOST = re.compile(r"(?:0[xX][0-9a-fA-F]*|[0-9]+)(?:\.(?:0[xX][0-9a-fA-F]*|[0-9]+)){0,3}")
+
+
+def _public(url: str) -> bool:
+    """Whether visitors could reach `url`: https, and a host that is not a local or private
+    address (in any spelling: "127.1", "2130706433", "[::ffff:127.0.0.1]", "localhost.") or a
+    name without a dot (a container's service name). A convenience check, not a guarantee."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").rstrip(".")
+    if parts.scheme != "https" or not host or host in LOCAL_HOSTS or host.endswith(".localhost"):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if "." not in host:
+            return False
+        if not _NUMERIC_HOST.fullmatch(host):
+            return True
+        try:  # "127.1", "0x7f.1", "2130706433": what a resolver reads as an IPv4 address
+            address = ipaddress.ip_address(socket.inet_aton(host))
+        except OSError:
+            return False
+    return address.is_global  # False for loopback, private, link-local, unspecified, ::ffff:0:0/96
 
 
 def _same_origin(request: Request) -> bool:
@@ -119,10 +153,14 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
     async def index(request: Request) -> Response:
         return FileResponse(f"{STATIC_DIR}/index.html", headers={"cache-control": "no-cache"})
 
-    # The address comes from settings (validated as a plain https URL) and is escaped anyway.
-    connect_page = CONNECT_PAGE.replace("{{MCP_URL}}", html.escape(settings.connect_url or settings.haf_ai_url))
+    # The address comes from settings (validated as a plain https URL) and is escaped anyway. A
+    # local address (HAF AI reached on this host) is no use to visitors: the page is not served.
+    connect_url = settings.connect_url or settings.haf_ai_url
+    connect_page = CONNECT_PAGE.replace("{{MCP_URL}}", html.escape(connect_url)) if _public(connect_url) else None
 
     async def connect(request: Request) -> Response:
+        if connect_page is None:
+            return _error(404, "not_found", "Not found.")
         return HTMLResponse(connect_page, headers={"cache-control": "no-cache"})
 
     async def health(request: Request) -> Response:
@@ -138,6 +176,7 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
             "limits": {"per_10min": settings.per_10min, "per_day": settings.per_day,
                        "question_chars": MAX_QUESTION},
             "budget_left": asker.can_start(),
+            "connect": connect_page is not None,
             "version": settings.git_hash,
         }, headers={"cache-control": "no-store"})
 
@@ -172,8 +211,7 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
         state["in_flight"] += 1
         started = time.monotonic()
         try:
-            outcome = await asker.ask(question, max_spend=allowance)
-            limits.charge(key, outcome.cost_usd)
+            outcome = await asker.ask(question, max_spend=allowance, on_spend=lambda cost: limits.charge(key, cost))
         except Exception:
             log.exception("question failed")
             return _error(500, "internal", "Something went wrong.")
@@ -208,6 +246,9 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
         routes=[
             Route("/", index),
             Route("/connect", connect),
+            # Served at both: Starlette's slash redirect would name the scheme it sees, http
+            # behind the TLS proxy.
+            Route("/connect/", connect),
             Route("/health", health),
             Route("/version", version),
             Route("/api/config", config),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import re
 from typing import Any
 
 import httpx
@@ -40,6 +41,23 @@ def _sse_messages(text: str) -> list[Any]:
 def _answer(messages: list[Any], request_id: object) -> dict[str, Any] | None:
     """The answer to this request, skipping notifications and anything else in the stream."""
     return next((m for m in messages if isinstance(m, dict) and m.get("id") == request_id), None)
+
+
+def _text(result: dict[str, Any]) -> str:
+    content = result.get("content")
+    parts = content if isinstance(content, list) else []
+    return " ".join(p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str))
+
+
+def _sdk_message(text: str) -> str:
+    """The MCP SDK's validation text for the model: without its help links (pydantic's
+    "For further information visit https://errors.pydantic.dev/..."), capped."""
+    text = _HELP_LINK.sub("", text)
+    return _URL.sub("", text).strip()[:500]
+
+
+_HELP_LINK = re.compile(r"\s*For further information visit \S+")
+_URL = re.compile(r"https?://\S+")
 
 
 class HafAiClient:
@@ -97,6 +115,13 @@ class HafAiClient:
         """(is_error, structured result). A tool error is a normal answer, not an exception."""
         result = await self._rpc("tools/call", {"name": name, "arguments": arguments})
         data = result.get("structuredContent")
+        if not isinstance(data, dict) and result.get("isError"):
+            text = _text(result)
+            if text.startswith("Unknown tool"):  # HAF AI no longer has it: the tool list is stale
+                raise HafAiUnavailable(f"{name}: unknown tool")
+            # The MCP SDK's own errors (arguments failing the input schema) carry text only: an
+            # invalid argument, for the model to correct, not an outage.
+            return True, {"error": {"code": "invalid_argument", "message": _sdk_message(text)}}
         if not isinstance(data, dict):
             raise HafAiUnavailable(f"{name}: no structured result")
         return bool(result.get("isError")), data

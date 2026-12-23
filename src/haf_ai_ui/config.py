@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 PREFIX = "HAF_AI_UI_"
 
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+# URL characters only, and a percent sign only as an escape: the connect page shows the address
+# inside a shell command, where quotes, `&`, `;`, `$`, `%VAR%` or an invisible character would
+# change what runs or what is copied.
+_URL_CHARS = re.compile(r"(?:[A-Za-z0-9._~:/@\[\]-]|%[0-9A-Fa-f]{2})+")
 
 
 class ConfigError(ValueError):
@@ -46,8 +52,12 @@ def _float(name: str, default: float, lo: float, hi: float) -> float:
 def _base_url(name: str, default: str, *, allow_path: bool) -> str:
     """An https URL with no query or fragment (http only for localhost), without a trailing slash."""
     value = _env(name, default).rstrip("/")
+    if not _URL_CHARS.fullmatch(value):
+        raise ConfigError(
+            f"{PREFIX}{name} must be a URL of letters, digits and ._~:/@[]- only (and %XX escapes)"
+        )
     parts = urlsplit(value)
-    local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+    local = parts.hostname in LOCAL_HOSTS
     if parts.scheme != "https" and not (parts.scheme == "http" and local):
         raise ConfigError(f"{PREFIX}{name} must be an https URL")
     if not parts.hostname or parts.query or parts.fragment or parts.username or parts.password:

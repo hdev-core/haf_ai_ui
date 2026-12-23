@@ -188,3 +188,18 @@ def test_unwritable_state_dir_stops_startup(monkeypatch: pytest.MonkeyPatch, tmp
     with pytest.raises(SystemExit) as e:
         main_mod.main([])
     assert e.value.code == 2 and "not writable" in capsys.readouterr().err
+
+
+async def test_an_sdk_error_without_structured_content_is_an_invalid_argument() -> None:
+    text = ("Input validation error: 'x' is not valid\n  Input should be a valid list "
+            "[type=list_type]\n    For further information visit https://errors.pydantic.dev/2.14/v/list_type")
+    result = {"content": [{"type": "text", "text": text}], "isError": True}
+    is_error, data = await client_for(answering(result)).call_tool("search_posts", {"sort": "x"})
+    assert is_error and data == {"error": {"code": "invalid_argument", "message": (
+        "Input validation error: 'x' is not valid\n  Input should be a valid list [type=list_type]")}}
+
+
+async def test_an_unknown_tool_is_an_outage_not_an_invalid_argument() -> None:
+    result = {"content": [{"type": "text", "text": "Unknown tool: get_posts"}], "isError": True}
+    with pytest.raises(HafAiUnavailable):
+        await client_for(answering(result)).call_tool("get_posts", {})

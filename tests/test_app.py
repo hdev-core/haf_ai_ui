@@ -252,3 +252,58 @@ def test_the_allowance_check_sizes_the_actual_question() -> None:
 
     asker = make_asker(ScriptedModel([], model_id="claude-opus-5-5"))
     assert asker.first_call_bound("\u4e2d" * 500) > asker.first_call_bound("x" * 500)
+
+
+def test_connect_page_is_served_with_a_slash_and_never_with_a_local_address() -> None:
+    assert client().get("/connect/", follow_redirects=False).status_code == 200
+    assert client().get("/api/config").json()["connect"] is True
+    local = Settings(haf_ai_url="http://localhost:8000/mcp")
+    assert client(settings=local).get("/connect").status_code == 404
+    assert client(settings=local).get("/api/config").json()["connect"] is False
+
+
+@pytest.mark.parametrize("url", [
+    "https://localhost/mcp", "https://localhost./mcp", "https://a.localhost/mcp", "https://127.0.0.2/mcp",
+    "https://127.1/mcp", "https://2130706433/mcp", "https://0x7f.1/mcp", "https://0.0.0.0/mcp",
+    "https://[::ffff:127.0.0.1]/mcp", "https://[0:0:0:0:0:0:0:1]/mcp", "https://10.0.0.5/mcp",
+    "https://192.168.1.2/mcp", "https://169.254.1.1/mcp", "https://[fe80::1]/mcp", "https://haf-ai:8000/mcp",
+])
+def test_no_connect_page_for_a_local_or_private_address(url: str) -> None:
+    assert client(settings=Settings(haf_ai_url=url)).get("/connect").status_code == 404
+
+
+@pytest.mark.parametrize("url", ["https://api.syncad.com/haf-ai/mcp", "https://8.8.8.8/mcp", "https://[2001:4860::8888]/mcp"])
+def test_a_connect_page_for_a_public_address(url: str) -> None:
+    assert client(settings=Settings(haf_ai_url=url)).get("/connect").status_code == 200
+
+
+@pytest.mark.parametrize("bad", [
+    "https://pub.example/mcp' ; rm -rf ~ '", "https://pub.example/a b", 'https://pub.example/"x"',
+    "https://pub.example/a'b", "https://pub.example/x&calc&rem", "https://pub.example/%USERNAME%",
+    "https://pub.example/$(id)", "https://pub.example/a;b", "https://pub.example/\u202emcp",
+    "https://pub.example/a\x07b", "https://pub.example/a\x7fb",
+])
+def test_connect_url_must_not_hold_shell_characters(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    monkeypatch.setenv("HAF_AI_UI_CONNECT_URL", bad)
+    with pytest.raises(ValueError):
+        Settings.from_env()
+
+
+def test_static_files_are_revalidated() -> None:
+    c = client()
+    assert c.get("/static/connect.js").headers["cache-control"] == "no-cache"
+    assert c.get("/").headers["cache-control"] == "no-cache"
+    assert c.get("/api/config").headers["cache-control"] == "no-store"
+
+
+def test_a_question_that_fails_after_spending_is_still_charged_to_the_visitor() -> None:
+    def boom(messages: object) -> object:
+        raise RuntimeError("bug")
+
+    limits = VisitorLimits(per_window=5, per_day=20)
+    asker = make_asker(ScriptedModel([tool_turn(("search_posts", {"query": "x"})), boom]), FakeHafAi(), cap=3.0)
+    c = TestClient(create_app(Settings(git_hash="abc12345"), asker, limits=limits), client=(PEER, 50000))
+    assert ask(c).status_code == 500
+    # Both turns: the first one's cost and the failed second one's bound.
+    assert limits.spent_today(PEER) == pytest.approx(asker.ledger.spent)
+    assert asker.ledger.spent > asker.call_bound([], [])

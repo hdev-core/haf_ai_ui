@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -40,18 +41,23 @@ tables or HTML."""
 TOOL_DESCRIPTIONS = {
     "search_posts": (
         "Search Hive posts by meaning. Returns up to 8 posts, each with a source number, title, "
-        "author, date and an excerpt. query: what to look for, up to 300 characters."
+        "author, date and an excerpt. query: what to look for, up to 300 characters. sort: "
+        "'relevance' (default; closest matches, newer and better received ones first among close "
+        "matches) or 'recent' (the same posts, newest first). since/until: optional dates like "
+        "2026-09-30 that search only posts created in that range, at most 90 days apart (a bare "
+        "until date includes that day); use them when the question is about a period, and for "
+        "a longer period search its most recent 90 days or several ranges."
     ),
     "get_posts": "Fetch Hive posts by id ('author/permlink'), each with a source number and its text.",
     "get_discussion": "Fetch a Hive post and its replies, each with a source number.",
     "similar_posts": "Find Hive posts similar to a given post (author and permlink), each with a source number.",
     "get_ranked_posts": (
-        "List Hive posts by trending, hot, created or promoted order, optionally within a community or "
-        "tag, each with a source number."
+        "List Hive posts in trending, hot, created (newest) or payout order, optionally within a "
+        "community or tag, each with a source number."
     ),
     "resolve_url": (
         "Fetch the Hive post (and its replies) that a web address the visitor gave points to, each "
-        "with a source number."
+        "with a source number. The address of a reply opens that reply and the replies under it."
     ),
 }
 EXPOSED_TOOLS = tuple(sorted(TOOL_DESCRIPTIONS))
@@ -151,8 +157,16 @@ class Asker:
     def can_start(self) -> bool:
         return self.ledger.remaining() >= self.first_call_bound()
 
-    async def ask(self, question: str, max_spend: float | None = None) -> Outcome:
-        """Answer one question, spending at most max_spend (and never past the daily cap)."""
+    async def ask(self, question: str, max_spend: float | None = None,
+                  on_spend: Callable[[float], None] | None = None) -> Outcome:
+        """Answer one question, spending at most max_spend (and never past the daily cap).
+
+        on_spend(amount) is called for every amount settled against the ledger, as it is settled:
+        a question that fails or is cancelled half-way is still charged for what it spent."""
+        def charge(amount: float) -> None:
+            if on_spend is not None:
+                on_spend(amount)
+
         try:
             tools = await self.tools()
         except HafAiUnavailable as e:
@@ -174,6 +188,7 @@ class Asker:
             except ModelError as e:
                 if e.maybe_billed:
                     self.ledger.settle(reservation, bound)
+                    charge(bound)
                     spent += bound
                 else:
                     self.ledger.release(reservation)
@@ -182,9 +197,11 @@ class Asker:
             except BaseException:
                 # Unknown state (a bug, or the task was cancelled): the call may have run.
                 self.ledger.settle(reservation, bound)
+                charge(bound)
                 raise
             cost = sum(cost_usd(usage, model) for usage, model in turn.usage)
             self.ledger.settle(reservation, cost)
+            charge(cost)
             spent += cost
             if turn.stop_reason == "refusal":
                 return Outcome.fail("refused", spent, tool_calls)
@@ -216,6 +233,7 @@ class Asker:
             is_error, data = await self.hafai.call_tool(name, args)
         except HafAiUnavailable as e:
             log.warning("HAF AI tool %s failed: %s", name, e)
+            self._tools = None  # listed again for the next question, in case HAF AI changed
             return json.dumps({"error": "the source is unavailable"}), True
         if is_error:
             # HAF AI's own error object: a code and a message it wrote, no post content.

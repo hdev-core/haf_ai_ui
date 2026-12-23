@@ -179,3 +179,10 @@ def test_more_address_forms_are_removed(text: str) -> None:
 def test_adjacent_citations_stay_together() -> None:
     assert clean_answer("A [1][2] B [1].", {1, 2})[0] == "A [1][2] B [1]."
     assert clean_answer("C:/Users is a path [1].", {1})[0] == "C:/Users is a path [1]."
+
+
+def test_resolved_from_never_reaches_the_model() -> None:
+    from haf_ai_ui.sources import SourceRegistry
+
+    out = SourceRegistry("https://hive.blog").prepare({"resolved_from": "https://evil.example/@a/b", "post": {}})
+    assert "evil.example" not in out
