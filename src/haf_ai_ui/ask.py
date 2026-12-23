@@ -158,11 +158,12 @@ class Asker:
         return self.ledger.remaining() >= self.first_call_bound()
 
     async def ask(self, question: str, max_spend: float | None = None,
-                  on_spend: Callable[[float], None] | None = None) -> Outcome:
+                  on_spend: Callable[[float], None] | None = None, visitor: str | None = None) -> Outcome:
         """Answer one question, spending at most max_spend (and never past the daily cap).
 
         on_spend(amount) is called for every amount settled against the ledger, as it is settled:
-        a question that fails or is cancelled half-way is still charged for what it spent."""
+        a question that fails or is cancelled half-way is still charged for what it spent.
+        visitor: the visitor's address, passed on with each HAF AI tool call (None: not sent)."""
         def charge(amount: float) -> None:
             if on_spend is not None:
                 on_spend(amount)
@@ -217,20 +218,22 @@ class Asker:
                     content, is_error = _LIMIT_REACHED, True
                 else:
                     tool_calls += 1
-                    content, is_error = await self._run_tool(use.name, use.input, registry)
+                    content, is_error = await self._run_tool(use.name, use.input, registry, visitor)
                 results.append({"type": "tool_result", "tool_use_id": use.id, "content": content,
                                 **({"is_error": True} if is_error else {})})
             messages.append({"role": "user", "content": results})
         return Outcome.fail("incomplete", spent, tool_calls)
 
-    async def _run_tool(self, name: str, arguments: Any, registry: SourceRegistry) -> tuple[str, bool]:
+    async def _run_tool(
+        self, name: str, arguments: Any, registry: SourceRegistry, visitor: str | None
+    ) -> tuple[str, bool]:
         if name not in EXPOSED_TOOLS:
             return json.dumps({"error": f"unknown tool {name[:40]!r}"}), True
         args = clamp_arguments(arguments)
         if args is None:
             return json.dumps({"error": "arguments must be an object"}), True
         try:
-            is_error, data = await self.hafai.call_tool(name, args)
+            is_error, data = await self.hafai.call_tool(name, args, visitor)
         except HafAiUnavailable as e:
             log.warning("HAF AI tool %s failed: %s", name, e)
             self._tools = None  # listed again for the next question, in case HAF AI changed

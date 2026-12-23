@@ -126,6 +126,7 @@ All `HAF_AI_UI_*`; unset and empty both mean the default.
 | `PER_10MIN` / `PER_DAY` | `5` / `20` | Questions per visitor |
 | `MAX_CONCURRENT` | `4` | Questions answered at once, all visitors together |
 | `TRUSTED_PROXIES` | none | IPs or CIDR ranges whose `X-Real-IP` is believed |
+| `FORWARD_VISITOR_IP` | `false` | `true` sends each visitor's address to HAF AI as `X-Real-IP` with every tool call, so a HAF AI node that trusts this server's address limits visitors one by one instead of as a single client. Only for a node you run or trust with visitors' addresses; any other node overwrites the header |
 | `ALLOWED_HOSTS` | any | Host names the page is served under |
 | `STATE_DIR` | `state` (`/var/lib/haf_ai_ui` in the image) | Where the day's spending is kept |
 | `MAX_ROUNDS` / `MAX_TOOL_CALLS` / `MAX_TOKENS` | `4` / `6` / `2048` | Bounds on one question |

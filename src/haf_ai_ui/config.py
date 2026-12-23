@@ -38,6 +38,13 @@ def _int(name: str, default: int, lo: int, hi: int) -> int:
     return value
 
 
+def _bool(name: str, default: bool) -> bool:
+    raw = _env(name, "true" if default else "false").lower()
+    if raw not in ("true", "false"):
+        raise ConfigError(f"{PREFIX}{name} must be true or false")
+    return raw == "true"
+
+
 def _float(name: str, default: float, lo: float, hi: float) -> float:
     raw = _env(name, str(default))
     try:
@@ -101,6 +108,9 @@ class Settings:
     state_dir: str = "state"
     # Proxies whose X-Real-IP header is believed; anyone else is identified by the connecting address.
     trusted_proxies: tuple[IPNetwork, ...] = ()
+    # Send each visitor's address to HAF AI (as X-Real-IP), so a node that trusts this server
+    # limits visitors one by one instead of as one client. Off: the address stays here.
+    forward_visitor_ip: bool = False
     # Host header allow-list; empty means any host (local development only).
     allowed_hosts: tuple[str, ...] = ()
     # Bounds on one question.
@@ -136,6 +146,7 @@ class Settings:
             max_concurrent=_int("MAX_CONCURRENT", cls.max_concurrent, 1, 64),
             state_dir=_env("STATE_DIR", cls.state_dir),
             trusted_proxies=_networks("TRUSTED_PROXIES"),
+            forward_visitor_ip=_bool("FORWARD_VISITOR_IP", cls.forward_visitor_ip),
             allowed_hosts=hosts,
             max_rounds=_int("MAX_ROUNDS", cls.max_rounds, 2, 8),
             max_tool_calls=_int("MAX_TOOL_CALLS", cls.max_tool_calls, 1, 12),

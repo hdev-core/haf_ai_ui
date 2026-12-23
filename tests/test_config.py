@@ -56,3 +56,13 @@ def test_bad_values_are_refused(monkeypatch: pytest.MonkeyPatch, name: str, valu
 def test_local_http_is_allowed_for_development(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HAF_AI_UI_HAF_AI_URL", "http://localhost:8000/mcp")
     assert Settings.from_env().haf_ai_url == "http://localhost:8000/mcp"
+
+
+def test_forward_visitor_ip_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HAF_AI_UI_FORWARD_VISITOR_IP", raising=False)
+    assert Settings.from_env().forward_visitor_ip is False
+    monkeypatch.setenv("HAF_AI_UI_FORWARD_VISITOR_IP", "TRUE")
+    assert Settings.from_env().forward_visitor_ip is True
+    monkeypatch.setenv("HAF_AI_UI_FORWARD_VISITOR_IP", "yes")
+    with pytest.raises(ConfigError):
+        Settings.from_env()

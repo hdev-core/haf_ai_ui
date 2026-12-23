@@ -17,9 +17,12 @@ RUN pip install --no-cache-dir -r constraints.txt \
       --shell /usr/sbin/nologin haf_ai_ui \
  && mkdir -p /var/lib/haf_ai_ui \
  && chown 10001:10001 /var/lib/haf_ai_ui
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN pip install --no-cache-dir --no-deps . \
+# setuptools pinned (no build isolation, which would fetch the newest one), removed once built.
+RUN pip install --no-cache-dir setuptools==84.2.1 \
+ && pip install --no-cache-dir --no-deps --no-build-isolation . \
+ && pip uninstall --yes setuptools \
  && chmod -R u=rwX,go=rX /app
 
 ARG BUILD_TIME=""

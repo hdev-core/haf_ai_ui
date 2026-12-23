@@ -66,8 +66,8 @@ class HafAiClient:
         self._http = http
         self._ids = itertools.count(1)
 
-    async def _post(self, body: dict[str, Any]) -> tuple[str, bytes]:
-        async with self._http.stream("POST", self._url, headers=HEADERS, json=body) as response:
+    async def _post(self, body: dict[str, Any], headers: dict[str, str]) -> tuple[str, bytes]:
+        async with self._http.stream("POST", self._url, headers=headers, json=body) as response:
             if response.status_code != 200:
                 raise HafAiUnavailable(f"{body['method']}: HTTP {response.status_code}")
             content_type = response.headers.get("content-type", "")
@@ -84,11 +84,12 @@ class HafAiClient:
                     break
             return content_type, b"".join(chunks)
 
-    async def _rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    async def _rpc(self, method: str, params: dict[str, Any], visitor: str | None = None) -> dict[str, Any]:
         request_id = next(self._ids)
         body = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
         try:
-            content_type, raw = await asyncio.wait_for(self._post(body), CALL_DEADLINE_S)
+            headers = HEADERS if visitor is None else {**HEADERS, "X-Real-IP": visitor}
+            content_type, raw = await asyncio.wait_for(self._post(body, headers), CALL_DEADLINE_S)
         except (httpx.HTTPError, TimeoutError) as e:
             raise HafAiUnavailable(f"{method}: {type(e).__name__}") from None
         text = raw.decode("utf-8", errors="replace")
@@ -111,9 +112,12 @@ class HafAiClient:
             raise HafAiUnavailable("tools/list: no tools")
         return [t for t in tools if isinstance(t, dict)]
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
-        """(is_error, structured result). A tool error is a normal answer, not an exception."""
-        result = await self._rpc("tools/call", {"name": name, "arguments": arguments})
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], visitor: str | None = None
+    ) -> tuple[bool, dict[str, Any]]:
+        """(is_error, structured result). A tool error is a normal answer, not an exception.
+        `visitor`: the visitor's address, sent as X-Real-IP."""
+        result = await self._rpc("tools/call", {"name": name, "arguments": arguments}, visitor)
         data = result.get("structuredContent")
         if not isinstance(data, dict) and result.get("isError"):
             text = _text(result)

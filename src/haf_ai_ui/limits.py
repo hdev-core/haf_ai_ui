@@ -104,24 +104,29 @@ class VisitorLimits:
                 return
 
 
-def visitor_key(peer: str | None, real_ips: Sequence[str], trusted: Sequence[IPNetwork]) -> str:
+def visitor_address(
+    peer: str | None, real_ips: Sequence[str], trusted: Sequence[IPNetwork]
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     """The visitor's address: X-Real-IP only from a trusted proxy, and only if sent exactly once.
-
-    IPv6 visitors are grouped by /56, the block a home subscriber commonly holds, so rotating
-    through addresses (or /64s) in it does not buy more questions.
-    """
-    address = peer or ""
+    None when it is not a valid address."""
     try:
-        peer_ip = ipaddress.ip_address(address)
+        ip = ipaddress.ip_address(peer or "")
+        if len(real_ips) == 1 and any(ip in net for net in trusted):
+            ip = ipaddress.ip_address(real_ips[0].strip())
     except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    return ip
+
+
+def visitor_key(peer: str | None, real_ips: Sequence[str], trusted: Sequence[IPNetwork]) -> str:
+    """The visitor_address, with IPv6 visitors grouped by /56, the block a home subscriber
+    commonly holds, so rotating through addresses (or /64s) in it does not buy more questions.
+    """
+    ip = visitor_address(peer, real_ips, trusted)
+    if ip is None:
         return "unknown"
-    if len(real_ips) == 1 and any(peer_ip in net for net in trusted):
-        try:
-            peer_ip = ipaddress.ip_address(real_ips[0].strip())
-        except ValueError:
-            return "unknown"
-    if isinstance(peer_ip, ipaddress.IPv6Address):
-        if peer_ip.ipv4_mapped is not None:
-            return str(peer_ip.ipv4_mapped)
-        return str(ipaddress.IPv6Network((peer_ip, 56), strict=False))
-    return str(peer_ip)
+    if isinstance(ip, ipaddress.IPv6Address):
+        return str(ipaddress.IPv6Network((ip, 56), strict=False))
+    return str(ip)

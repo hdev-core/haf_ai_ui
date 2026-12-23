@@ -307,3 +307,43 @@ def test_a_question_that_fails_after_spending_is_still_charged_to_the_visitor() 
     # Both turns: the first one's cost and the failed second one's bound.
     assert limits.spent_today(PEER) == pytest.approx(asker.ledger.spent)
     assert asker.ledger.spent > asker.call_bound([], [])
+
+
+TRUST_ALL = (ipaddress.ip_network("0.0.0.0/0"), ipaddress.ip_network("::/0"))
+
+
+@pytest.mark.parametrize(("forward", "real_ip", "sent"), [
+    (True, "198.51.100.7", "198.51.100.7"),
+    (True, None, PEER),  # no proxy in front: the connecting address
+    # The address itself, not the /56 the limits group by: HAF AI groups for itself.
+    (True, "2001:db8:1:2:3:4:5:6", "2001:db8:1:2:3:4:5:6"),
+    (True, "::ffff:198.51.100.8", "198.51.100.8"),
+    (False, "198.51.100.7", None),
+])
+def test_the_visitor_address_goes_to_hafai_only_when_forwarding_is_on(
+        forward: bool, real_ip: str | None, sent: str | None) -> None:
+    hafai = FakeHafAi()
+    c = client(settings=Settings(trusted_proxies=TRUST_ALL, forward_visitor_ip=forward), hafai=hafai)
+    headers = {**ORIGIN, **({"X-Real-IP": real_ip} if real_ip else {})}
+    assert ask(c, headers=headers).status_code == 200
+    assert hafai.real_ips and set(hafai.real_ips) == {sent}
+
+
+def test_an_untrusted_or_doubled_x_real_ip_is_not_forwarded() -> None:
+    hafai = FakeHafAi()
+    c = client(settings=Settings(forward_visitor_ip=True), hafai=hafai)
+    assert ask(c, headers={**ORIGIN, "X-Real-IP": "198.51.100.7"}).status_code == 200
+    assert set(hafai.real_ips) == {PEER}  # peer not trusted: its own address
+    hafai = FakeHafAi()
+    c = client(settings=Settings(trusted_proxies=TRUST_ALL, forward_visitor_ip=True), hafai=hafai)
+    response = c.post("/api/ask", json={"question": "how do resource credits work"},
+                      headers=[("Origin", f"http://{HOST}"), ("X-Real-IP", "198.51.100.7"),
+                               ("X-Real-IP", "198.51.100.8")])
+    assert response.status_code == 200
+    assert set(hafai.real_ips) == {PEER}
+
+
+@pytest.mark.parametrize("path", ["/static", "/api/config/", "/health/"])
+def test_no_slash_redirects(path: str) -> None:
+    # Behind the TLS proxy a redirect would point at http://.
+    assert client().get(path, follow_redirects=False).status_code == 404
