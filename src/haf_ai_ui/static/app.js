@@ -97,6 +97,7 @@ async function loadConfig() {
   $("links-on").textContent = "Source links open on " + config.frontend.name + ".";
   $("limits").textContent = "Each visitor can ask " + config.limits.per_10min +
     " questions per 10 minutes and " + config.limits.per_day + " per day.";
+  $("connect-link").hidden = !config.connect;
   if (config.model.kind === "fake") {
     $("mode").textContent = "Demo mode: no AI model is connected. Answers list the posts a search found.";
     $("mode").hidden = false;

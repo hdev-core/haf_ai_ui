@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import re
 from typing import Any
 
 import httpx
@@ -46,6 +47,17 @@ def _text(result: dict[str, Any]) -> str:
     content = result.get("content")
     parts = content if isinstance(content, list) else []
     return " ".join(p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str))
+
+
+def _sdk_message(text: str) -> str:
+    """The MCP SDK's validation text for the model: without its help links (pydantic's
+    "For further information visit https://errors.pydantic.dev/..."), capped."""
+    text = _HELP_LINK.sub("", text)
+    return _URL.sub("", text).strip()[:500]
+
+
+_HELP_LINK = re.compile(r"\s*For further information visit \S+")
+_URL = re.compile(r"https?://\S+")
 
 
 class HafAiClient:
@@ -104,9 +116,12 @@ class HafAiClient:
         result = await self._rpc("tools/call", {"name": name, "arguments": arguments})
         data = result.get("structuredContent")
         if not isinstance(data, dict) and result.get("isError"):
+            text = _text(result)
+            if text.startswith("Unknown tool"):  # HAF AI no longer has it: the tool list is stale
+                raise HafAiUnavailable(f"{name}: unknown tool")
             # The MCP SDK's own errors (arguments failing the input schema) carry text only: an
             # invalid argument, for the model to correct, not an outage.
-            return True, {"error": {"code": "invalid_argument", "message": _text(result)[:500]}}
+            return True, {"error": {"code": "invalid_argument", "message": _sdk_message(text)}}
         if not isinstance(data, dict):
             raise HafAiUnavailable(f"{name}: no structured result")
         return bool(result.get("isError")), data

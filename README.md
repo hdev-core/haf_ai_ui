@@ -114,7 +114,7 @@ All `HAF_AI_UI_*`; unset and empty both mean the default.
 | Variable | Default | Meaning |
 |---|---|---|
 | `HAF_AI_URL` | `https://testapi.hivescan.info/haf-ai-api/mcp` | HAF AI MCP endpoint (the default is a test node with no service promise: point a lasting instance at your own HAF API node) |
-| `CONNECT_URL` | `HAF_AI_URL` | Address `/connect` tells visitors to add to their own Claude; set it when this service reaches HAF AI on an internal address. No spaces, quotes or brackets (it is shown inside a shell command); with a local address (`http://localhost…`) `/connect` is not served |
+| `CONNECT_URL` | `HAF_AI_URL` | Address `/connect` tells visitors to add to their own Claude; set it when the public address differs from `HAF_AI_URL` (for example `HAF_AI_URL` is `http://localhost…` on a host-networked box). `/connect` (and its link on the page) is served only for an https address that is not local or private (loopback, private ranges, a name without a dot). Every URL setting (`HAF_AI_URL`, `CONNECT_URL`, `FRONTEND_URL`) takes letters, digits, `._~:/@[]-` and `%XX` escapes only: the address is shown inside a shell command |
 | `FRONTEND_URL` | `https://hive.blog` | Front end the source links open on (https, no path) |
 | `FRONTEND_NAME` | its host name | Name the page shows for it |
 | `MODEL` | `fake` | `fake` or `anthropic` |

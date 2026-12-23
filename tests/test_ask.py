@@ -192,8 +192,10 @@ async def test_timeout_charges_the_bound_and_other_errors_release(hafai: FakeHaf
         raise ModelError("APITimeoutError", maybe_billed=True)
 
     asker = make_asker(ScriptedModel([timeout], model_id="claude-opus-5-5"), hafai)
-    outcome = await asker.ask("q?")
+    charged: list[float] = []
+    outcome = await asker.ask("q?", on_spend=charged.append)
     assert outcome.status == "unavailable" and outcome.cost_usd > 0
+    assert sum(charged) == pytest.approx(asker.ledger.spent)
     assert asker.ledger.spent == pytest.approx(outcome.cost_usd)
     assert asker.ledger.remaining() == pytest.approx(asker.ledger.cap - outcome.cost_usd)
 
@@ -205,10 +207,19 @@ async def test_unexpected_failure_charges_the_bound_and_leaves_nothing_reserved(
         raise error
 
     asker = make_asker(ScriptedModel([fail], model_id="claude-opus-5-5"), hafai)
+    charged: list[float] = []
     with pytest.raises(type(error)):
-        await asker.ask("q?")
-    assert asker.ledger.spent > 0
+        await asker.ask("q?", on_spend=charged.append)
+    assert asker.ledger.spent > 0 and sum(charged) == pytest.approx(asker.ledger.spent)
     assert asker.ledger.remaining() == pytest.approx(asker.ledger.cap - asker.ledger.spent)
+
+
+async def test_a_tool_haf_ai_no_longer_has_makes_the_tool_list_be_asked_again(hafai: FakeHafAi) -> None:
+    hafai.override["search_posts"] = {"content": [{"type": "text", "text": "Unknown tool: search_posts"}],
+                                      "isError": True}
+    asker = make_asker(ScriptedModel([tool_turn(SEARCH), text_turn("Nothing found.")]), hafai)
+    await asker.ask("q?")
+    assert asker._tools is None
 
 
 async def test_every_attempt_of_a_fallback_turn_is_charged(hafai: FakeHafAi) -> None:

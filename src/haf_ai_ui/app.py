@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import html
+import ipaddress
 import json
 import logging
+import re
+import socket
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -95,9 +98,29 @@ async def _read_body(request: Request) -> bytes | None:
     return b"".join(chunks)
 
 
+_NUMERIC_HOST = re.compile(r"(?:0[xX][0-9a-fA-F]*|[0-9]+)(?:\.(?:0[xX][0-9a-fA-F]*|[0-9]+)){0,3}")
+
+
 def _public(url: str) -> bool:
+    """Whether visitors could reach `url`: https, and a host that is not a local or private
+    address (in any spelling: "127.1", "2130706433", "[::ffff:127.0.0.1]", "localhost.") or a
+    name without a dot (a container's service name). A convenience check, not a guarantee."""
     parts = urlsplit(url)
-    return parts.scheme == "https" and parts.hostname not in LOCAL_HOSTS
+    host = (parts.hostname or "").rstrip(".")
+    if parts.scheme != "https" or not host or host in LOCAL_HOSTS or host.endswith(".localhost"):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if "." not in host:
+            return False
+        if not _NUMERIC_HOST.fullmatch(host):
+            return True
+        try:  # "127.1", "0x7f.1", "2130706433": what a resolver reads as an IPv4 address
+            address = ipaddress.ip_address(socket.inet_aton(host))
+        except OSError:
+            return False
+    return address.is_global  # False for loopback, private, link-local, unspecified, ::ffff:0:0/96
 
 
 def _same_origin(request: Request) -> bool:
@@ -153,6 +176,7 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
             "limits": {"per_10min": settings.per_10min, "per_day": settings.per_day,
                        "question_chars": MAX_QUESTION},
             "budget_left": asker.can_start(),
+            "connect": connect_page is not None,
             "version": settings.git_hash,
         }, headers={"cache-control": "no-store"})
 

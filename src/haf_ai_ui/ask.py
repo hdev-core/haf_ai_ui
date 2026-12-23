@@ -44,8 +44,9 @@ TOOL_DESCRIPTIONS = {
         "author, date and an excerpt. query: what to look for, up to 300 characters. sort: "
         "'relevance' (default; closest matches, newer and better received ones first among close "
         "matches) or 'recent' (the same posts, newest first). since/until: optional dates like "
-        "2026-09-30 that search only posts created in that range; use them when the question is "
-        "about a period."
+        "2026-09-30 that search only posts created in that range, at most 90 days apart (a bare "
+        "until date includes that day); use them when the question is about a period, and for "
+        "a longer period search its most recent 90 days or several ranges."
     ),
     "get_posts": "Fetch Hive posts by id ('author/permlink'), each with a source number and its text.",
     "get_discussion": "Fetch a Hive post and its replies, each with a source number.",
@@ -56,7 +57,7 @@ TOOL_DESCRIPTIONS = {
     ),
     "resolve_url": (
         "Fetch the Hive post (and its replies) that a web address the visitor gave points to, each "
-        "with a source number."
+        "with a source number. The address of a reply opens that reply and the replies under it."
     ),
 }
 EXPOSED_TOOLS = tuple(sorted(TOOL_DESCRIPTIONS))
@@ -232,6 +233,7 @@ class Asker:
             is_error, data = await self.hafai.call_tool(name, args)
         except HafAiUnavailable as e:
             log.warning("HAF AI tool %s failed: %s", name, e)
+            self._tools = None  # listed again for the next question, in case HAF AI changed
             return json.dumps({"error": "the source is unavailable"}), True
         if is_error:
             # HAF AI's own error object: a code and a message it wrote, no post content.
