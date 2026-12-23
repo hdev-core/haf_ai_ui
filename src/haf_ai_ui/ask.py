@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .hafai import HafAiClient, HafAiUnavailable
+from .limits import CallBudget
 from .model import ModelClient, ModelError, Turn
 from .pricing import MOST_EXPENSIVE, Price, cost_usd, price_for
 from .sources import LIST_LIMIT, SourceRegistry
@@ -118,7 +119,8 @@ def _one_call(size: int, max_tokens: int, price: Price) -> float:
 
 class Asker:
     def __init__(self, model: ModelClient, hafai: HafAiClient, ledger: SpendLedger, frontend_url: str,
-                 *, max_rounds: int, max_tool_calls: int, max_tokens: int):
+                 *, max_rounds: int, max_tool_calls: int, max_tokens: int,
+                 call_budget: CallBudget | None = None):
         self.model = model
         self.hafai = hafai
         self.ledger = ledger
@@ -126,6 +128,7 @@ class Asker:
         self.max_rounds = max_rounds
         self.max_tool_calls = max_tool_calls
         self.max_tokens = max_tokens
+        self.call_budget = call_budget
         self._tools: list[dict[str, Any]] | None = None
 
     async def tools(self) -> list[dict[str, Any]]:
@@ -232,6 +235,8 @@ class Asker:
         args = clamp_arguments(arguments)
         if args is None:
             return json.dumps({"error": "arguments must be an object"}), True
+        if self.call_budget is not None and not self.call_budget.take(search=name == "search_posts"):
+            return _BUSY, True
         try:
             is_error, data = await self.hafai.call_tool(name, args, visitor)
         except HafAiUnavailable as e:
@@ -251,6 +256,8 @@ class Asker:
         return Outcome("ok", answer, sources, spent, tool_calls)
 
 
+_BUSY = json.dumps({"error": {"code": "rate_limited", "message": "the demo is busy: answer from the posts "
+                                                                 "already retrieved, or say so"}})
 _LIMIT_REACHED = json.dumps({"error": "tool call limit reached: answer from the posts already retrieved"})
 
 

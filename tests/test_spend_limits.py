@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from conftest import FakeHafAi, ScriptedModel, make_asker, text_turn, tool_turn
 
-from haf_ai_ui.limits import VisitorLimits, visitor_key
+from haf_ai_ui.limits import CallBudget, VisitorLimits, visitor_key
 from haf_ai_ui.pricing import MOST_EXPENSIVE, PRICES, Usage, cost_usd, price_for
 from haf_ai_ui.spend import SpendLedger
 
@@ -194,3 +194,28 @@ def test_visitor_key_groups_ipv6_by_56() -> None:
     assert a == b == "2001:db8:1::/56"
     assert visitor_key("2001:db8:1:100::1", [], ()) != a
     assert visitor_key("::ffff:198.51.100.7", [], ()) == "198.51.100.7"
+
+
+def test_the_call_budget_caps_calls_and_searches_per_minute() -> None:
+    now = [0.0]
+    budget = CallBudget(3, 1, clock=lambda: now[0])
+    assert budget.take(search=True)
+    assert not budget.take(search=True)  # one search a minute
+    assert budget.take(search=False) and budget.take(search=False)
+    assert not budget.take(search=False)  # three calls a minute
+    now[0] = 59.9
+    assert not budget.take(search=False)
+    now[0] = 60.0
+    assert budget.take(search=True)
+
+
+async def test_a_spent_call_budget_tells_the_model_the_demo_is_busy() -> None:
+    hafai = FakeHafAi()
+    model = ScriptedModel([tool_turn(("search_posts", {"query": "a"}), ("search_posts", {"query": "b"})),
+                           text_turn("done")])
+    asker = make_asker(model, hafai)
+    asker.call_budget = CallBudget(10, 1)
+    await asker.ask("how do resource credits work")
+    assert [name for name, _ in hafai.calls] == ["search_posts"]
+    results = model.seen[1][-1]["content"]
+    assert results[1]["is_error"] and "busy" in results[1]["content"]

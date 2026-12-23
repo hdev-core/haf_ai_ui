@@ -315,8 +315,9 @@ TRUST_ALL = (ipaddress.ip_network("0.0.0.0/0"), ipaddress.ip_network("::/0"))
 @pytest.mark.parametrize(("forward", "real_ip", "sent"), [
     (True, "198.51.100.7", "198.51.100.7"),
     (True, None, PEER),  # no proxy in front: the connecting address
-    # The address itself, not the /56 the limits group by: HAF AI groups for itself.
-    (True, "2001:db8:1:2:3:4:5:6", "2001:db8:1:2:3:4:5:6"),
+    # An IPv6 visitor's /64, what HAF AI tells apart, not the whole address or the /56 key.
+    (True, "2001:db8:1:2:3:4:5:6", "2001:db8:1:2::"),
+    (True, "2001:db8:1:2::5%eth0", "2001:db8:1:2::"),  # no zone id passed on
     (True, "::ffff:198.51.100.8", "198.51.100.8"),
     (False, "198.51.100.7", None),
 ])
@@ -327,6 +328,7 @@ def test_the_visitor_address_goes_to_hafai_only_when_forwarding_is_on(
     headers = {**ORIGIN, **({"X-Real-IP": real_ip} if real_ip else {})}
     assert ask(c, headers=headers).status_code == 200
     assert hafai.real_ips and set(hafai.real_ips) == {sent}
+    assert set(hafai.list_real_ips) <= {None}  # tools/list never carries it
 
 
 def test_an_untrusted_or_doubled_x_real_ip_is_not_forwarded() -> None:
@@ -347,3 +349,12 @@ def test_an_untrusted_or_doubled_x_real_ip_is_not_forwarded() -> None:
 def test_no_slash_redirects(path: str) -> None:
     # Behind the TLS proxy a redirect would point at http://.
     assert client().get(path, follow_redirects=False).status_code == 404
+
+
+def test_the_logged_visitor_id_is_keyed(caplog: pytest.LogCaptureFixture) -> None:
+    import hashlib
+
+    with caplog.at_level("INFO", logger="haf_ai_ui.app"):
+        assert ask(client()).status_code == 200
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("ask visitor="))
+    assert hashlib.sha256(PEER.encode()).hexdigest()[:10] not in line

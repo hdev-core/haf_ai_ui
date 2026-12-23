@@ -14,6 +14,7 @@ from .app import create_app
 from .ask import Asker
 from .config import ConfigError, Settings
 from .hafai import HafAiClient
+from .limits import CallBudget
 from .model import AnthropicModel, FakeModel, KeyFileError, ModelClient, check_environment, load_api_key
 from .spend import SpendLedger
 
@@ -34,7 +35,8 @@ def build(settings: Settings) -> tuple[Asker, httpx.AsyncClient]:
         raise ConfigError(f"state directory {settings.state_dir} is not writable ({e.strerror})") from None
     asker = Asker(model, HafAiClient(settings.haf_ai_url, http), ledger, settings.frontend_url,
                   max_rounds=settings.max_rounds, max_tool_calls=settings.max_tool_calls,
-                  max_tokens=settings.max_tokens)
+                  max_tokens=settings.max_tokens,
+                  call_budget=CallBudget(settings.hafai_calls_per_min, settings.hafai_searches_per_min))
     return asker, http
 
 

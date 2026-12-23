@@ -140,8 +140,11 @@ async def test_a_dripping_server_hits_the_call_deadline(monkeypatch: pytest.Monk
 
 
 async def test_build_fake_and_anthropic(tmp_path: Path) -> None:
-    asker, http = main_mod.build(Settings(state_dir=str(tmp_path)))
+    asker, http = main_mod.build(Settings(state_dir=str(tmp_path), hafai_calls_per_min=2, hafai_searches_per_min=1))
     assert isinstance(asker.model, FakeModel)
+    budget = asker.call_budget
+    assert budget is not None and budget.take(search=True) and not budget.take(search=True)
+    assert budget.take(search=False) and not budget.take(search=False)
     await http.aclose()
     key = tmp_path / "key"
     key.write_text("sk-ant-test-" + "k" * 40)

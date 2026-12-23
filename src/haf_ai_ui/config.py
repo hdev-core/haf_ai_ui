@@ -111,6 +111,9 @@ class Settings:
     # Send each visitor's address to HAF AI (as X-Real-IP), so a node that trusts this server
     # limits visitors one by one instead of as one client. Off: the address stays here.
     forward_visitor_ip: bool = False
+    # HAF AI tool calls (and of them searches) per minute, all visitors together.
+    hafai_calls_per_min: int = 60
+    hafai_searches_per_min: int = 10
     # Host header allow-list; empty means any host (local development only).
     allowed_hosts: tuple[str, ...] = ()
     # Bounds on one question.
@@ -147,6 +150,8 @@ class Settings:
             state_dir=_env("STATE_DIR", cls.state_dir),
             trusted_proxies=_networks("TRUSTED_PROXIES"),
             forward_visitor_ip=_bool("FORWARD_VISITOR_IP", cls.forward_visitor_ip),
+            hafai_calls_per_min=_int("HAFAI_CALLS_PER_MIN", cls.hafai_calls_per_min, 1, 600),
+            hafai_searches_per_min=_int("HAFAI_SEARCHES_PER_MIN", cls.hafai_searches_per_min, 1, 120),
             allowed_hosts=hosts,
             max_rounds=_int("MAX_ROUNDS", cls.max_rounds, 2, 8),
             max_tool_calls=_int("MAX_TOOL_CALLS", cls.max_tool_calls, 1, 12),
