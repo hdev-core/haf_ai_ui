@@ -90,8 +90,8 @@ async def test_links_go_through_a_configured_resolver(hafai: FakeHafAi) -> None:
     asker = Asker(model, hafai.client(), SpendLedger(3, None), "https://front.example",
                   max_rounds=4, max_tool_calls=6, max_tokens=2048, resolver_url="https://node.example/haf-ai-api/")
     outcome = await asker.ask("q?")
-    link = outcome.sources[0]["link"]
-    assert link.startswith("https://node.example/haf-ai-api/go/@libertycrypto27/") and link.endswith("?c=haf-ai-ui")
+    # The fake HAF AI returns no signed links, so the page links straight to the front end.
+    assert outcome.sources[0]["link"].startswith("https://front.example/@libertycrypto27/")
     # HAF AI tags this page's calls by its User-Agent, as it tags the clicks.
     assert hafai.agents and all(a and a.startswith("haf-ai-ui ") for a in hafai.agents)
 

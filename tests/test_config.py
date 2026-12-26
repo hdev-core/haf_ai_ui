@@ -18,6 +18,8 @@ def test_defaults_are_the_safe_ones(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_resolver_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HAF_AI_UI_RESOLVER_URL", "https://node.example/haf-ai-api/")
     assert Settings.from_env().resolver_url == "https://node.example/haf-ai-api"
+    monkeypatch.setenv("HAF_AI_UI_RESOLVER_URL", "off")
+    assert Settings.from_env().resolver_url == ""
 
 
 def test_values_and_empty_means_default(monkeypatch: pytest.MonkeyPatch) -> None:
