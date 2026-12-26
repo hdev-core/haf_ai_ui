@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -19,7 +20,6 @@ from .text import clean_answer
 
 log = logging.getLogger(__name__)
 
-# The same for every question of a day (system_prompt adds the date), so it is cached with the tools.
 SYSTEM_PROMPT = """\
 You answer questions about Hive, using only Hive posts you retrieve with the tools.
 
@@ -61,9 +61,13 @@ TOOL_DESCRIPTIONS = {
         "90 days or several ranges. It cannot search one author's posts."
     ),
     "get_account_posts": (
-        "List one Hive account's own posts, newest first (no replies, no reblogs), each with a "
-        "source number, title, date and an excerpt. author: the account name. Use it whenever the "
-        "question is about what an account posted, above all recently or last."
+        "List one Hive account's own posts, newest first (no replies, no reblogs): the newest 8 at "
+        "most, each with a source number, title, date and an excerpt. author: the account name. "
+        "Use it whenever the question is about what an account posted, above all recently or last. "
+        "Posts tagged NSFW are left out unless nsfw is true: newest_created is the date of the "
+        "account's newest post even when it was left out, so when it is later than the first post "
+        "listed, say that a newer post is hidden. A text starting 'This is a cross post of' "
+        "repeats someone else's post: credit that author."
     ),
     "get_posts": "Fetch Hive posts by id ('author/permlink'), each with a source number and its text.",
     "get_discussion": "Fetch a Hive post and its replies, each with a source number.",
@@ -83,6 +87,8 @@ EXPOSED_TOOLS = tuple(sorted(TOOL_DESCRIPTIONS))
 SEARCH_TOOLS = frozenset({"search_posts", "similar_posts"})
 # Caps on the model's arguments, so one call cannot ask for more than the page can use.
 _ARG_CAPS = {"limit": LIST_LIMIT, "max_replies": LIST_LIMIT, "reply_chars": 600}
+# How long the tool list is kept: a HAF AI upgraded under a running page is noticed after this.
+TOOLS_TTL_S = 600.0
 # Stop reasons that mean the answer is complete.
 _FINISHED = ("end_turn", "stop_sequence")
 
@@ -150,13 +156,14 @@ class Asker:
         self.max_tokens = max_tokens
         self.call_budget = call_budget
         self._tools: list[dict[str, Any]] | None = None
+        self._tools_at = 0.0
 
     async def tools(self) -> list[dict[str, Any]]:
-        if self._tools is None:
+        if self._tools is None or time.monotonic() - self._tools_at >= TOOLS_TTL_S:
             tools = tools_for_model(await self.hafai.list_tools())
             if not tools:
                 raise HafAiUnavailable("tools/list: none of the expected tools")
-            self._tools = tools
+            self._tools, self._tools_at = tools, time.monotonic()
         return self._tools
 
     def call_bound(self, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> float:

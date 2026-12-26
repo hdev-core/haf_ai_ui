@@ -125,7 +125,7 @@ class AnthropicModel:
             "tools": tools,
             "messages": messages,
             "output_config": {"effort": self._effort},
-            # The system prompt and tools are the same for every question: cache them.
+            # One breakpoint, on the last block: a question's later calls reread its earlier ones.
             "cache_control": {"type": "ephemeral"},
         }
         if self.uses_fallbacks:
