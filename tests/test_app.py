@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,6 +18,8 @@ from haf_ai_ui.app import MAX_BODY_BYTES, create_app
 from haf_ai_ui.config import Settings
 from haf_ai_ui.limits import VisitorLimits
 from haf_ai_ui.model import FakeModel
+
+STATIC = Path(__file__).resolve().parent.parent / "src" / "haf_ai_ui" / "static"
 
 HOST = "testserver"
 ORIGIN = {"Origin": f"http://{HOST}"}
@@ -110,6 +117,34 @@ def test_config_shows_the_front_end_and_never_the_key() -> None:
     assert body["frontend"] == {"name": "Front", "url": "https://front.example"}
     assert body["model"] == {"kind": "fake", "id": "fake"}
     assert "key" not in str(body).lower()
+
+
+def test_build_hands_the_resolver_to_the_asker(tmp_path) -> None:
+    from haf_ai_ui.__main__ import build
+
+    asker, _http = build(Settings(resolver_url="https://node.example/haf-ai-api", state_dir=str(tmp_path)))
+    assert asker.resolver_url == "https://node.example/haf-ai-api"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_page_accepts_resolver_links_only_when_configured() -> None:
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    safe_link = re.search(r"function safeLink\(href\) \{.*?\n\}", script, re.S)
+    assert safe_link
+    probe = safe_link.group(0) + """
+const out = [];
+for (const resolver of [null, "https://node.example/haf-ai-api/"]) {
+  config = {frontend: {url: "https://hive.blog"}, resolver};
+  out.push([safeLink("https://hive.blog/@a/p"), safeLink("https://node.example/haf-ai-api/go/@a/p?c=haf-ai-ui&s=x"),
+            safeLink("https://evil.example/go/@a/p")]);
+}
+console.log(JSON.stringify(out));
+"""
+    done = subprocess.run(["node", "-e", "let config;" + probe], capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == [
+        ["https://hive.blog/@a/p", None, None],
+        ["https://hive.blog/@a/p", "https://node.example/haf-ai-api/go/@a/p?c=haf-ai-ui&s=x", None],
+    ]
 
 
 def test_config_names_the_resolver_the_page_may_link_to() -> None:
