@@ -1,5 +1,6 @@
 // Ask Hive demo page. Everything from the server is rendered as text; the only links are the
-// source links the server built, and each is checked to point at the configured front end.
+// source links the server built, and each is checked to point at the configured front end (or
+// at the configured HAF AI citation resolver, which redirects there).
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -11,8 +12,9 @@ function setStatus(text) {
 
 function safeLink(href) {
   if (!config || typeof href !== "string") return null;
-  const base = config.frontend.url.replace(/\/+$/, "") + "/@";
-  return href.startsWith(base) ? href : null;
+  const bases = [config.frontend.url.replace(/\/+$/, "") + "/@"];
+  if (config.resolver) bases.push(config.resolver.replace(/\/+$/, "") + "/go/@");
+  return bases.some((base) => href.startsWith(base)) ? href : null;
 }
 
 // The answer text with [n] citations turned into links to the matching source below it.

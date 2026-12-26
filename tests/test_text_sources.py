@@ -85,6 +85,44 @@ def test_registry_numbers_posts_and_builds_links() -> None:
     assert again["posts"][0]["source"] == 1
 
 
+SIGNED = "https://node.example/haf-ai-api/go/@alice/a-post?c=haf-ai-ui&s=AbCd-_0123xy"
+
+
+def test_registry_takes_the_signed_resolver_link_haf_ai_returned() -> None:
+    reg = SourceRegistry("https://hive.blog", "https://node.example/haf-ai-api/")
+    shown = reg.prepare({"posts": [{"author": "alice", "permlink": "a-post", "title": "t", "link": SIGNED}]})
+    source = reg.get(1)
+    assert source and source.link == SIGNED
+    assert "node.example" not in shown  # the model still sees no URL
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://evil.example/go/@alice/a-post?c=haf-ai-ui&s=AbCd-_0123xy",  # another host
+        "https://node.example/haf-ai-api/go/@bob/a-post?c=haf-ai-ui&s=AbCd-_0123xy",  # another post
+        "https://node.example/haf-ai-api/go/@alice/a-post?c=claude-ai&s=AbCd-_0123xy",  # another client
+        "https://node.example/haf-ai-api/go/@alice/a-post?c=haf-ai-ui&s=short",
+        "https://node.example/haf-ai-api/go/@alice/a-post?c=haf-ai-ui&s=AbCd-_0123xy&x=1",
+        "https://node.example/haf-ai-api/go/@alice/a-post?c=haf-ai-ui&s=AbCd-_0123x\n",
+        "https://node.example/haf-ai-api/go/@alice/a-post?c=haf-ai-ui",  # unsigned
+        "https://hive.blog/@alice/a-post",
+    ],
+)
+def test_registry_links_direct_unless_the_signed_link_matches_exactly(link: str) -> None:
+    reg = SourceRegistry("https://hive.blog", "https://node.example/haf-ai-api")
+    reg.prepare({"posts": [{"author": "alice", "permlink": "a-post", "title": "t", "link": link}]})
+    source = reg.get(1)
+    assert source and source.link == "https://hive.blog/@alice/a-post"
+
+
+def test_registry_ignores_signed_links_without_a_resolver() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    reg.prepare({"posts": [{"author": "alice", "permlink": "a-post", "title": "t", "link": SIGNED}]})
+    source = reg.get(1)
+    assert source and source.link == "https://hive.blog/@alice/a-post"
+
+
 @pytest.mark.parametrize(
     ("author", "permlink"),
     [("Alice", "p"), ("a", "p"), ("alice", "p?x=1"), ("alice", "../x"), ("alice", "p\n"), ("a" * 17, "p"),

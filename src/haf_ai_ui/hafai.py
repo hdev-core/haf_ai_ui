@@ -18,6 +18,9 @@ HEADERS = {
     "Accept": "application/json, text/event-stream",
     "Content-Type": "application/json",
     "MCP-Protocol-Version": PROTOCOL_VERSION,
+    # HAF AI maps it to its `haf-ai-ui` client tag, so calls and clicks from this page are
+    # counted under one name.
+    "User-Agent": "haf-ai-ui (+https://github.com/hdev-core/haf_ai_ui)",
 }
 
 

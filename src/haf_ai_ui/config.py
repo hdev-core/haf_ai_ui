@@ -92,6 +92,11 @@ class Settings:
     # The front end every source link opens on, and the name the page shows for it.
     frontend_url: str = "https://hive.blog"
     frontend_name: str = "hive.blog"
+    # A HAF AI citation resolver (that HAF AI's HAF_AI_RESOLVER_URL, e.g.
+    # https://<node>/haf-ai-api): source links go through it, so its node counts the clicks,
+    # and it redirects to its own front end, which should be frontend_url. Empty or "off": direct
+    # links. Only links HAF AI signed for this page go through it (sources.py).
+    resolver_url: str = ""
     # "fake" (no AI, no key, no cost) or "anthropic".
     model: str = "fake"
     model_id: str = "claude-sonnet-5-5"
@@ -138,6 +143,11 @@ class Settings:
             connect_url=_base_url("CONNECT_URL", haf_ai_url, allow_path=True),
             frontend_url=frontend_url,
             frontend_name=_env("FRONTEND_NAME", urlsplit(frontend_url).hostname or frontend_url),
+            resolver_url=(
+                _base_url("RESOLVER_URL", "", allow_path=True)
+                if _env("RESOLVER_URL", "").lower() not in ("", "off")
+                else ""
+            ),
             model=model,
             model_id=_env("MODEL_ID", cls.model_id),
             effort=effort,

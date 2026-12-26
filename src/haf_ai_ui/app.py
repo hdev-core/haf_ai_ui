@@ -177,6 +177,8 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
     async def config(request: Request) -> Response:
         return JSONResponse({
             "frontend": {"name": settings.frontend_name, "url": settings.frontend_url},
+            # The page's link check accepts this prefix too (static/app.js safeLink).
+            "resolver": settings.resolver_url or None,
             "model": {"kind": asker.model.kind, "id": asker.model.model_id},
             "limits": {"per_10min": settings.per_10min, "per_day": settings.per_day,
                        "question_chars": MAX_QUESTION},

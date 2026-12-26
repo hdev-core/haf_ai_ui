@@ -7,7 +7,7 @@ import json
 import re
 
 import pytest
-from conftest import FRONTEND, FakeHafAi, ScriptedModel, make_asker, text_turn, tool_turn
+from conftest import FRONTEND, FakeHafAi, ScriptedModel, fixture, make_asker, text_turn, tool_turn
 
 from haf_ai_ui.ask import EXPOSED_TOOLS, MESSAGES, SYSTEM_PROMPT, clamp_arguments, tools_for_model
 from haf_ai_ui.model import FakeModel, ModelError
@@ -80,6 +80,38 @@ async def test_links_follow_the_configured_front_end(hafai: FakeHafAi) -> None:
                   max_rounds=4, max_tool_calls=6, max_tokens=2048)
     outcome = await asker.ask("q?")
     assert outcome.sources[0]["link"].startswith("https://front.example/@libertycrypto27/")
+
+
+async def test_links_go_through_a_configured_resolver(hafai: FakeHafAi) -> None:
+    from haf_ai_ui.ask import Asker
+    from haf_ai_ui.spend import SpendLedger
+
+    model = ScriptedModel([tool_turn(SEARCH), text_turn("A [1].")])
+    asker = Asker(model, hafai.client(), SpendLedger(3, None), "https://front.example",
+                  max_rounds=4, max_tool_calls=6, max_tokens=2048, resolver_url="https://node.example/haf-ai-api/")
+    outcome = await asker.ask("q?")
+    # The fake HAF AI returns no signed links, so the page links straight to the front end.
+    assert outcome.sources[0]["link"].startswith("https://front.example/@libertycrypto27/")
+
+
+async def test_signed_links_from_haf_ai_reach_the_page(hafai: FakeHafAi) -> None:
+    from haf_ai_ui.ask import Asker
+    from haf_ai_ui.spend import SpendLedger
+
+    resolver = "https://node.example/haf-ai-api"
+    result = json.loads(json.dumps(fixture("search_posts")["result"]))
+    posts = result["structuredContent"]["posts"]
+    for post in posts:
+        post["link"] = f"{resolver}/go/@{post['author']}/{post['permlink']}?c=haf-ai-ui&s=AbCd-_0123xy"
+    hafai.override["search_posts"] = result
+    model = ScriptedModel([tool_turn(SEARCH), text_turn("A [1].")])
+    asker = Asker(model, hafai.client(), SpendLedger(3, None), "https://front.example",
+                  max_rounds=4, max_tool_calls=6, max_tokens=2048, resolver_url=resolver + "/")
+    outcome = await asker.ask("q?")
+    assert outcome.sources[0]["link"] == posts[0]["link"]
+    assert "node.example" not in json.dumps(model.seen)  # the model still sees no URL
+    # HAF AI tags this page's calls by its User-Agent, as it tags the clicks.
+    assert hafai.agents and all(a and a.startswith("haf-ai-ui ") for a in hafai.agents)
 
 
 async def test_refusal(hafai: FakeHafAi) -> None:

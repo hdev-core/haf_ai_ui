@@ -3,7 +3,9 @@
 The model never sees a URL: every post in a tool result gets a source number instead of HAF AI's
 `link` and `citation` fields, and the model cites those numbers. Only numbered posts can be
 cited, and every link on the page is `<front end>/@author/permlink`, built here from an author and
-permlink that passed the same shape checks HAF AI applies.
+permlink that passed the same shape checks HAF AI applies, or, with a resolver set, the signed
+`<resolver>/go/@author/permlink?c=haf-ai-ui&s=...` link HAF AI returned for that same post, taken
+only when it matches that form exactly.
 """
 
 from __future__ import annotations
@@ -67,11 +69,25 @@ def _sanitise(value: Any, text_chars: int, list_limit: int) -> Any:
     return value
 
 
+# The client tag HAF AI's resolver counts this page's clicks under (one of its fixed list).
+CLIENT_TAG = "haf-ai-ui"
+# HAF AI's link signature: 12 base64url characters (haf_ai/src/haf_ai/citations.py).
+SIGNATURE_RE = re.compile(r"\A[A-Za-z0-9_-]{12}\Z")
+
+
 class SourceRegistry:
-    def __init__(self, frontend_url: str):
+    """`resolver_url`: a HAF AI citation resolver (that HAF AI's address). Its tool results then
+    carry signed `/go` links, which count the click and redirect to its front end; a post's link
+    is that signed link when it has exactly the expected form for the post, otherwise (or with no
+    resolver) `frontend_url`'s direct link. Only the signature is taken from a tool result: the
+    rest of the link must equal what is built here from the checked post id."""
+
+    def __init__(self, frontend_url: str, resolver_url: str = ""):
         self.frontend_url = frontend_url.rstrip("/")
+        self.resolver_url = resolver_url.rstrip("/")
         self._by_id: dict[tuple[str, str], Source] = {}
         self._by_n: dict[int, Source] = {}
+        self._signed: dict[tuple[str, str], str] = {}
 
     def numbers(self) -> set[int]:
         return set(self._by_n)
@@ -92,10 +108,27 @@ class SourceRegistry:
             author=author,
             permlink=permlink,
             title=shown or f"Reply by @{author}",
-            link=f"{self.frontend_url}/@{author}/{permlink}",
+            link=self._link(author, permlink),
         )
         self._by_id[(author, permlink)] = self._by_n[n] = source
         return n
+
+    def _link(self, author: str, permlink: str) -> str:
+        return self._signed.get((author, permlink)) or f"{self.frontend_url}/@{author}/{permlink}"
+
+    def _collect_signed(self, value: Any) -> None:
+        """Remember HAF AI's signed links, read before `_sanitise` drops the URL fields."""
+        if isinstance(value, dict):
+            author, permlink, link = value.get("author"), value.get("permlink"), value.get("link")
+            if is_post_id(author, permlink) and isinstance(link, str):
+                prefix = f"{self.resolver_url}/go/@{author}/{permlink}?c={CLIENT_TAG}&s="
+                if link.startswith(prefix) and SIGNATURE_RE.match(link[len(prefix) :]):
+                    self._signed[(value["author"], value["permlink"])] = link
+            for v in value.values():
+                self._collect_signed(v)
+        elif isinstance(value, list):
+            for v in value:
+                self._collect_signed(v)
 
     def _number(self, value: Any) -> Any:
         if isinstance(value, dict):
@@ -111,6 +144,8 @@ class SourceRegistry:
 
     def prepare(self, data: dict[str, Any]) -> str:
         """A tool result as the model sees it: no URLs, trimmed to size, posts numbered."""
+        if self.resolver_url:
+            self._collect_signed(data)
         shaped = _sanitise(data, TEXT_CHARS, LIST_LIMIT)
         if len(json.dumps(shaped, ensure_ascii=False)) > MAX_RESULT_CHARS:
             shaped = _sanitise(data, SHORT_TEXT_CHARS, LIST_LIMIT)
