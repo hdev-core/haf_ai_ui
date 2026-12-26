@@ -89,8 +89,10 @@ class ScriptedModel:
     model_id: str = "fake"
     uses_fallbacks: bool = False
     seen: list[list[dict[str, Any]]] = field(default_factory=list)
+    systems: list[str] = field(default_factory=list)
 
     async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+        self.systems.append(system)
         self.seen.append(json.loads(json.dumps(messages, default=str)))
         step = self.script.pop(0)
         return step(messages) if callable(step) else step
