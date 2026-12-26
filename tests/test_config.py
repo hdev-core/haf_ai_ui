@@ -12,7 +12,12 @@ def test_defaults_are_the_safe_ones(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.model == "fake" and s.frontend_url == "https://hive.blog" and s.frontend_name == "hive.blog"
     assert s.model_id == "claude-sonnet-5-5" and s.effort == "medium"
     assert s.daily_cap_usd == 3.0 and (s.per_10min, s.per_day) == (5, 20)
-    assert s.trusted_proxies == () and s.allowed_hosts == ()
+    assert s.trusted_proxies == () and s.allowed_hosts == () and s.resolver_url == ""
+
+
+def test_the_resolver_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HAF_AI_UI_RESOLVER_URL", "https://node.example/haf-ai-api/")
+    assert Settings.from_env().resolver_url == "https://node.example/haf-ai-api"
 
 
 def test_values_and_empty_means_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -45,6 +50,10 @@ def test_values_and_empty_means_default(monkeypatch: pytest.MonkeyPatch) -> None
         ("DAILY_CAP_USD", "lots"),
         ("PER_10MIN", "0"),
         ("TRUSTED_PROXIES", "everyone"),
+        ("RESOLVER_URL", "http://node.example/haf-ai-api"),
+        ("RESOLVER_URL", "https://node.example/haf-ai-api?x=1"),
+        ("RESOLVER_URL", "https://node.example/haf ai"),
+        ("RESOLVER_URL", "javascript:alert(1)"),
     ],
 )
 def test_bad_values_are_refused(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:

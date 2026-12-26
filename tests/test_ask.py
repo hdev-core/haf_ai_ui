@@ -82,6 +82,20 @@ async def test_links_follow_the_configured_front_end(hafai: FakeHafAi) -> None:
     assert outcome.sources[0]["link"].startswith("https://front.example/@libertycrypto27/")
 
 
+async def test_links_go_through_a_configured_resolver(hafai: FakeHafAi) -> None:
+    from haf_ai_ui.ask import Asker
+    from haf_ai_ui.spend import SpendLedger
+
+    model = ScriptedModel([tool_turn(SEARCH), text_turn("A [1].")])
+    asker = Asker(model, hafai.client(), SpendLedger(3, None), "https://front.example",
+                  max_rounds=4, max_tool_calls=6, max_tokens=2048, resolver_url="https://node.example/haf-ai-api/")
+    outcome = await asker.ask("q?")
+    link = outcome.sources[0]["link"]
+    assert link.startswith("https://node.example/haf-ai-api/go/@libertycrypto27/") and link.endswith("?c=haf-ai-ui")
+    # HAF AI tags this page's calls by its User-Agent, as it tags the clicks.
+    assert hafai.agents and all(a and a.startswith("haf-ai-ui ") for a in hafai.agents)
+
+
 async def test_refusal(hafai: FakeHafAi) -> None:
     model = ScriptedModel([tool_turn(SEARCH), text_turn("", stop="refusal")])
     outcome = await make_asker(model, hafai).ask("q?")

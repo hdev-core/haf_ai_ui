@@ -21,8 +21,10 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
   a cited post is the model's instruction, not something the server can check.
 - **The server builds every link.** The model never sees a URL: each post in a tool result gets
   a source number, and the model cites those numbers. The page links only cited, retrieved
-  posts, as `<front end>/@author/permlink`, built from an author and permlink that passed HAF AI's
-  shape checks. URLs, markdown links and domain names the model writes are removed.
+  posts, as `<front end>/@author/permlink` (or, with `RESOLVER_URL`, as HAF AI's counted
+  `<resolver>/go/@author/permlink`, which redirects to that HAF AI's front end), built from an
+  author and permlink that passed HAF AI's shape checks. URLs, markdown links and domain names
+  the model writes are removed.
 - **No app is favoured.** Links open on one front end chosen by whoever runs the instance
   (`HAF_AI_UI_FRONTEND_URL`), and the page says which. The model is told not to recommend, rank
   or compare front ends, wallets, apps or services, and its tool descriptions (written here, not
@@ -114,9 +116,10 @@ All `HAF_AI_UI_*`; unset and empty both mean the default.
 | Variable | Default | Meaning |
 |---|---|---|
 | `HAF_AI_URL` | `https://testapi.hivescan.info/haf-ai-api/mcp` | HAF AI MCP endpoint (the default is a test node with no service promise: point a lasting instance at your own HAF API node) |
-| `CONNECT_URL` | `HAF_AI_URL` | Address `/connect` tells visitors to add to their own Claude; set it when the public address differs from `HAF_AI_URL` (for example `HAF_AI_URL` is `http://localhost…` on a host-networked box). `/connect` (and its link on the page) is served only for an https address that is not local or private (loopback, private ranges, a name without a dot). Every URL setting (`HAF_AI_URL`, `CONNECT_URL`, `FRONTEND_URL`) takes letters, digits, `._~:/@[]-` and `%XX` escapes only: the address is shown inside a shell command |
+| `CONNECT_URL` | `HAF_AI_URL` | Address `/connect` tells visitors to add to their own Claude; set it when the public address differs from `HAF_AI_URL` (for example `HAF_AI_URL` is `http://localhost…` on a host-networked box). `/connect` (and its link on the page) is served only for an https address that is not local or private (loopback, private ranges, a name without a dot). Every URL setting (`HAF_AI_URL`, `CONNECT_URL`, `FRONTEND_URL`, `RESOLVER_URL`) takes letters, digits, `._~:/@[]-` and `%XX` escapes only: the address is shown inside a shell command |
 | `FRONTEND_URL` | `https://hive.blog` | Front end the source links open on (https, no path) |
 | `FRONTEND_NAME` | its host name | Name the page shows for it |
+| `RESOLVER_URL` | empty | A HAF AI citation resolver (that HAF AI's `HAF_AI_RESOLVER_URL`, e.g. `https://<node>/haf-ai-api`). Set, source links go through it, so the node counts the clicks (tag `haf-ai-ui`), and it redirects to its own `HAF_AI_FRONTEND_URL`, which should be this `FRONTEND_URL`. Same URL rules |
 | `MODEL` | `fake` | `fake` or `anthropic` |
 | `MODEL_ID` | `claude-sonnet-5-5` | Claude model |
 | `EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max` |

@@ -123,11 +123,12 @@ def _one_call(size: int, max_tokens: int, price: Price) -> float:
 class Asker:
     def __init__(self, model: ModelClient, hafai: HafAiClient, ledger: SpendLedger, frontend_url: str,
                  *, max_rounds: int, max_tool_calls: int, max_tokens: int,
-                 call_budget: CallBudget | None = None):
+                 call_budget: CallBudget | None = None, resolver_url: str = ""):
         self.model = model
         self.hafai = hafai
         self.ledger = ledger
         self.frontend_url = frontend_url
+        self.resolver_url = resolver_url
         self.max_rounds = max_rounds
         self.max_tool_calls = max_tool_calls
         self.max_tokens = max_tokens
@@ -179,7 +180,7 @@ class Asker:
         except HafAiUnavailable as e:
             log.warning("HAF AI unavailable: %s", e)
             return Outcome.fail("unavailable")
-        registry = SourceRegistry(self.frontend_url)
+        registry = SourceRegistry(self.frontend_url, self.resolver_url)
         messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
         spent = 0.0
         tool_calls = 0

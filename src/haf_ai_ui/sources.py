@@ -67,9 +67,19 @@ def _sanitise(value: Any, text_chars: int, list_limit: int) -> Any:
     return value
 
 
+# The client tag HAF AI's resolver counts this page's clicks under (one of its fixed list).
+CLIENT_TAG = "haf-ai-ui"
+
+
 class SourceRegistry:
-    def __init__(self, frontend_url: str):
+    """`resolver_url`: a HAF AI citation resolver (`<HAF AI address>/go/@author/permlink`, which
+    counts the click and redirects to that HAF AI's front end); empty: links go straight to
+    `frontend_url`. Either way the link is built here from a checked post id, never taken from
+    a tool result."""
+
+    def __init__(self, frontend_url: str, resolver_url: str = ""):
         self.frontend_url = frontend_url.rstrip("/")
+        self.resolver_url = resolver_url.rstrip("/")
         self._by_id: dict[tuple[str, str], Source] = {}
         self._by_n: dict[int, Source] = {}
 
@@ -92,10 +102,15 @@ class SourceRegistry:
             author=author,
             permlink=permlink,
             title=shown or f"Reply by @{author}",
-            link=f"{self.frontend_url}/@{author}/{permlink}",
+            link=self._link(author, permlink),
         )
         self._by_id[(author, permlink)] = self._by_n[n] = source
         return n
+
+    def _link(self, author: str, permlink: str) -> str:
+        if self.resolver_url:
+            return f"{self.resolver_url}/go/@{author}/{permlink}?c={CLIENT_TAG}"
+        return f"{self.frontend_url}/@{author}/{permlink}"
 
     def _number(self, value: Any) -> Any:
         if isinstance(value, dict):

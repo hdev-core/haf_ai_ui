@@ -112,6 +112,12 @@ def test_config_shows_the_front_end_and_never_the_key() -> None:
     assert "key" not in str(body).lower()
 
 
+def test_config_names_the_resolver_the_page_may_link_to() -> None:
+    assert client().get("/api/config").json()["resolver"] is None
+    settings = Settings(resolver_url="https://node.example/haf-ai-api")
+    assert client(settings=settings).get("/api/config").json()["resolver"] == "https://node.example/haf-ai-api"
+
+
 def test_security_headers_and_static_page() -> None:
     c = client()
     r = c.get("/")

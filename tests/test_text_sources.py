@@ -85,6 +85,14 @@ def test_registry_numbers_posts_and_builds_links() -> None:
     assert again["posts"][0]["source"] == 1
 
 
+def test_registry_links_through_a_resolver() -> None:
+    reg = SourceRegistry("https://hive.blog", "https://node.example/haf-ai-api/")
+    reg.prepare({"posts": [{"author": "alice", "permlink": "a-post", "title": "t",
+                            "link": "https://evil.example/go/@alice/a-post"}]})
+    source = reg.get(1)
+    assert source and source.link == "https://node.example/haf-ai-api/go/@alice/a-post?c=haf-ai-ui"
+
+
 @pytest.mark.parametrize(
     ("author", "permlink"),
     [("Alice", "p"), ("a", "p"), ("alice", "p?x=1"), ("alice", "../x"), ("alice", "p\n"), ("a" * 17, "p"),
