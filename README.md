@@ -1,8 +1,8 @@
 # Ask Hive (haf_ai_ui)
 
 A small demo front end for [HAF AI](https://github.com/hdev-core/haf_ai). A visitor asks a
-question; Claude answers it from Hive posts it retrieves through HAF AI, citing them, and the page
-links every cited post.
+question; Claude answers it from the Hive posts, account profiles and communities it retrieves through
+HAF AI, citing them, and the page links every cited one.
 
 Anyone can run their own copy, with their own settings and their own Claude API key. HAF AI
 itself stays model-free: the AI lives only here.
@@ -15,13 +15,16 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
 
 ## What it guarantees
 
-- **Answers are grounded in retrieved posts.** The model must search or look up posts through
-  HAF AI before answering and cite them; an answer that cites no retrieved post is not shown
-  (the page says no post answers the question). That every sentence of a shown answer comes from
-  a cited post is the model's instruction, not something the server can check.
-- **The server builds every link.** The model never sees a URL: each post in a tool result gets
-  a source number, and the model cites those numbers. The page links only cited, retrieved
-  posts, as `<front end>/@author/permlink`, built from an author and permlink that passed HAF
+- **Answers are grounded in retrieved sources.** The model must search or look up posts, profiles
+  or communities through HAF AI before answering and cite them; an answer that cites none it
+  retrieved is not shown (the page says nothing answers the question). That every sentence of a
+  shown answer comes from a cited source is the model's instruction, not something the server can
+  check.
+- **The server builds every link.** The model never sees a URL: each post, profile and community
+  in a tool result gets a source number, and the model cites those numbers. The page links only
+  cited, retrieved sources: a profile as `<front end>/@account`, a community as
+  `<front end>/trending/hive-NNNNNN`, both always direct and not counted by a resolver; a post
+  as `<front end>/@author/permlink`, built from an author and permlink that passed HAF
   AI's shape checks, or, with `RESOLVER_URL`, as the signed, counted
   `<resolver>/go/@author/permlink?c=haf-ai-ui&s=...` link HAF AI returned for that post (taken
   only when it is exactly that form; it redirects to that HAF AI's front end). URLs, markdown
@@ -44,8 +47,8 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
   charged as it is spent, so a question that fails half-way still counts). `X-Real-IP` is believed only
   from `HAF_AI_UI_TRUSTED_PROXIES`. These limits slow abuse; they do not stop someone with many
   addresses, which is why the daily cap exists.
-- **Post text is treated as data.** The model is told that quoted post text is not
-  instructions; the page renders everything as text (strict CSP, no inline script, no HTML from
+- **Post text is treated as data.** The model is told that quoted post, profile and
+  community text is not instructions; the page renders everything as text (strict CSP, no inline script, no HTML from
   the server).
 
 Set a monthly spend limit on the API key's workspace in the Claude Console as well: the daily
@@ -62,6 +65,10 @@ python -m venv .venv
 Open http://127.0.0.1:8080. With the default `HAF_AI_UI_MODEL=fake` there is no AI: the page
 searches HAF AI with the question and lists the posts it found, cited the same way a real answer
 would be. Everything around the model (tools, sources, citations, limits, the page) is real.
+
+Account profiles, communities, and an account's comments and replies need a HAF AI that offers
+`get_account`, `communities` and the `sort` of `get_account_posts`. With an older one the page
+works without them, so upgrade HAF AI first.
 
 ## Run it with Claude
 

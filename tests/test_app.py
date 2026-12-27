@@ -136,15 +136,38 @@ const out = [];
 for (const resolver of [null, "https://node.example/haf-ai-api/"]) {
   config = {frontend: {url: "https://hive.blog"}, resolver};
   out.push([safeLink("https://hive.blog/@a/p"), safeLink("https://node.example/haf-ai-api/go/@a/p?c=haf-ai-ui&s=x"),
-            safeLink("https://evil.example/go/@a/p")]);
+            safeLink("https://evil.example/go/@a/p"), safeLink("https://hive.blog/trending/hive-139531"),
+            safeLink("https://hive.blog/login"), safeLink("https://evil.example/trending/hive-139531"),
+            ...["/trending/photography", "/trending/hive-1/../../login", "/trending/hive-1?x=1",
+                "/trending/x/trending/hive-1"].map((path) => safeLink("https://hive.blog" + path))]);
 }
 console.log(JSON.stringify(out));
 """
     done = subprocess.run(["node", "-e", "let config;" + probe], capture_output=True, text=True, check=True)
+    community = "https://hive.blog/trending/hive-139531"
     assert json.loads(done.stdout) == [
-        ["https://hive.blog/@a/p", None, None],
-        ["https://hive.blog/@a/p", "https://node.example/haf-ai-api/go/@a/p?c=haf-ai-ui&s=x", None],
+        ["https://hive.blog/@a/p", None, None, community, None, None, *[None] * 4],
+        ["https://hive.blog/@a/p", "https://node.example/haf-ai-api/go/@a/p?c=haf-ai-ui&s=x", None, community,
+         None, None, *[None] * 4],
     ]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_page_names_an_author_only_where_there_is_one() -> None:
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    render = re.search(r"function renderSources\(sources\) \{.*?\n\}", script, re.S)
+    assert render
+    probe = """
+class El { constructor() { this.kids = []; this.textContent = ""; }
+  replaceChildren() { this.kids = []; } appendChild(e) { this.kids.push(e); } append(...e) { this.kids.push(...e); } }
+const list = new El(), document = {createElement: () => new El()}, $ = () => list, safeLink = (h) => h;
+""" + render.group(0) + """
+renderSources([{n: 1, title: "A post", author: "alice", link: "x"},
+               {n: 2, title: "Profile of @bob", author: "", link: "y"}]);
+console.log(JSON.stringify(list.kids.map((li) => li.kids.map((k) => k.textContent))));
+"""
+    done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == [["A post", " by @alice"], ["Profile of @bob"]]
 
 
 def test_config_names_the_resolver_the_page_may_link_to() -> None:

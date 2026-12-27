@@ -1,9 +1,11 @@
-"""Posts the model has seen, numbered, with links the server builds itself.
+"""Posts, profiles and communities the model has seen, numbered, with links the server builds itself.
 
-The model never sees a URL: every post in a tool result gets a source number instead of HAF AI's
-`link` and `citation` fields, and the model cites those numbers. Only numbered posts can be
-cited, and every link on the page is `<front end>/@author/permlink`, built here from an author and
-permlink that passed the same shape checks HAF AI applies, or, with a resolver set, the signed
+The model never sees a URL: every one of them in a tool result gets a source number instead of HAF
+AI's `link` and `citation` fields, and the model cites those numbers. Only numbered sources can be
+cited. A profile's link is `<front end>/@account` and a community's
+`<front end>/trending/hive-NNNNNN`, from a name of the right shape. A post's link is
+`<front end>/@author/permlink`, built here from an author and permlink that passed the same shape
+checks HAF AI applies, or, with a resolver set, the signed
 `<resolver>/go/@author/permlink?c=haf-ai-ui&s=...` link HAF AI returned for that same post, taken
 only when it matches that form exactly.
 """
@@ -19,6 +21,7 @@ from .text import strip_links
 
 # The shapes HAF AI accepts (haf_ai/src/haf_ai/ids.py). \A and \Z: `$` matches before a final newline.
 ACCOUNT_RE = re.compile(r"\A[a-z][a-z0-9.-]{1,15}\Z")
+COMMUNITY_RE = re.compile(r"\Ahive-[0-9]{1,10}\Z")
 PERMLINK_RE = re.compile(r"\A[a-z0-9][a-z0-9_.-]{0,255}\Z")
 # Fields that carry URLs; the model gets source numbers instead.
 URL_FIELDS = frozenset({"link", "citation", "url", "parent_link", "resolved_from"})
@@ -26,6 +29,9 @@ URL_FIELDS = frozenset({"link", "citation", "url", "parent_link", "resolved_from
 LIST_LIMIT = 8
 TEXT_CHARS = 1500
 SHORT_TEXT_CHARS = 400
+# A community's own description and its rules, each: HAF AI allows 2,000 characters, and in a
+# non-Latin script that much can push the next model call's cost bound past a visitor's share.
+COMMUNITY_TEXT_CHARS = 600
 MAX_RESULT_CHARS = 12_000
 MAX_SOURCES = 40
 TITLE_CHARS = 200
@@ -43,7 +49,7 @@ def is_post_id(author: object, permlink: object) -> bool:
 @dataclass(frozen=True)
 class Source:
     n: int
-    author: str
+    author: str  # "" for a profile or a community: nobody wrote it as a post
     permlink: str
     title: str
     link: str
@@ -59,8 +65,9 @@ def _plain(text: str, limit: int) -> str:
 
 def _sanitise(value: Any, text_chars: int, list_limit: int) -> Any:
     if isinstance(value, dict):
+        caps = {"text": text_chars, "description": COMMUNITY_TEXT_CHARS, "rules": COMMUNITY_TEXT_CHARS}
         return {
-            k: (v[:text_chars] if k == "text" and isinstance(v, str) else _sanitise(v, text_chars, list_limit))
+            k: (v[: caps[k]] if k in caps and isinstance(v, str) else _sanitise(v, text_chars, list_limit))
             for k, v in value.items()
             if k not in URL_FIELDS
         }
@@ -85,7 +92,7 @@ class SourceRegistry:
     def __init__(self, frontend_url: str, resolver_url: str = ""):
         self.frontend_url = frontend_url.rstrip("/")
         self.resolver_url = resolver_url.rstrip("/")
-        self._by_id: dict[tuple[str, str], Source] = {}
+        self._by_id: dict[tuple[str, str], Source] = {}  # a "/" starts no author: the others' keys
         self._by_n: dict[int, Source] = {}
         self._signed: dict[tuple[str, str], str] = {}
 
@@ -95,23 +102,37 @@ class SourceRegistry:
     def get(self, n: int) -> Source | None:
         return self._by_n.get(n)
 
-    def _add(self, author: str, permlink: str, title: object) -> int | None:
-        known = self._by_id.get((author, permlink))
+    def _add(self, key: tuple[str, str], title: str, link: str, author: str = "", permlink: str = "") -> int | None:
+        known = self._by_id.get(key)
         if known is not None:
             return known.n
         if len(self._by_n) >= MAX_SOURCES:
             return None
         n = len(self._by_n) + 1
-        shown = _plain(title, TITLE_CHARS) if isinstance(title, str) else ""
-        source = Source(
-            n=n,
-            author=author,
-            permlink=permlink,
-            title=shown or f"Reply by @{author}",
-            link=self._link(author, permlink),
-        )
-        self._by_id[(author, permlink)] = self._by_n[n] = source
+        self._by_id[key] = self._by_n[n] = Source(n, author, permlink, title, link)
         return n
+
+    def _add_item(self, item: dict[str, Any]) -> int | None:
+        """The source number of a post, a profile or a community; None for anything else. A post
+        names its community and a team member its account: only the counts of a profile or a
+        community itself mark one."""
+        author, permlink, account, community = (
+            item.get(k) for k in ("author", "permlink", "account", "community")
+        )
+        title = item.get("title")
+        shown = _plain(title, TITLE_CHARS) if isinstance(title, str) else ""
+        if isinstance(author, str) and isinstance(permlink, str) and is_post_id(author, permlink):
+            return self._add(
+                (author, permlink), shown or f"Reply by @{author}", self._link(author, permlink), author, permlink
+            )
+        if "followers" in item and isinstance(account, str) and ACCOUNT_RE.match(account):
+            return self._add(("/@", account), f"Profile of @{account}", f"{self.frontend_url}/@{account}")
+        if "subscribers" in item and isinstance(community, str) and COMMUNITY_RE.match(community):
+            link = f"{self.frontend_url}/trending/{community}"
+            # With the id: titles are free text, and any community can take another's.
+            label = f"Community: {shown} ({community})" if shown else f"Community: {community}"
+            return self._add(("/trending", community), label, link)
+        return None
 
     def _link(self, author: str, permlink: str) -> str:
         return self._signed.get((author, permlink)) or f"{self.frontend_url}/@{author}/{permlink}"
@@ -133,17 +154,16 @@ class SourceRegistry:
     def _number(self, value: Any) -> Any:
         if isinstance(value, dict):
             out = {k: self._number(v) for k, v in value.items()}
-            if is_post_id(value.get("author"), value.get("permlink")):
-                n = self._add(value["author"], value["permlink"], value.get("title"))
-                if n is not None:
-                    out["source"] = n
+            n = self._add_item(value)
+            if n is not None:
+                out["source"] = n
             return out
         if isinstance(value, list):
             return [self._number(v) for v in value]
         return value
 
     def prepare(self, data: dict[str, Any]) -> str:
-        """A tool result as the model sees it: no URLs, trimmed to size, posts numbered."""
+        """A tool result as the model sees it: no URLs, trimmed to size, sources numbered."""
         if self.resolver_url:
             self._collect_signed(data)
         shaped = _sanitise(data, TEXT_CHARS, LIST_LIMIT)

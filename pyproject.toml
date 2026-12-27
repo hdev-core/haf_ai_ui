@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "haf-ai-ui"
 version = "0.1.0"
-description = "Demo front end for HAF AI: ask a question, get an answer built only from Hive posts, with links"
+description = "Demo front end for HAF AI: ask a question, get an answer built only from Hive content, with links"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

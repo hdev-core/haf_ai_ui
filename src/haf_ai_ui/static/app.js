@@ -12,7 +12,10 @@ function setStatus(text) {
 
 function safeLink(href) {
   if (!config || typeof href !== "string") return null;
-  const bases = [config.frontend.url.replace(/\/+$/, "") + "/@"];
+  const frontend = config.frontend.url.replace(/\/+$/, "");
+  const community = frontend + "/trending/";
+  if (href.startsWith(community) && /^hive-\d{1,10}$/.test(href.slice(community.length))) return href;
+  const bases = [frontend + "/@"];
   if (config.resolver) bases.push(config.resolver.replace(/\/+$/, "") + "/go/@");
   return bases.some((base) => href.startsWith(base)) ? href : null;
 }
@@ -61,10 +64,13 @@ function renderSources(sources) {
     a.target = "_blank";
     a.rel = "noopener noreferrer nofollow ugc";
     a.textContent = s.title || "Untitled post";
-    const by = document.createElement("span");
-    by.className = "muted";
-    by.textContent = " by @" + s.author;
-    li.append(a, by);
+    li.appendChild(a);
+    if (s.author) { // a profile or a community has none
+      const by = document.createElement("span");
+      by.className = "muted";
+      by.textContent = " by @" + s.author;
+      li.appendChild(by);
+    }
     list.appendChild(li);
   }
   return cited;

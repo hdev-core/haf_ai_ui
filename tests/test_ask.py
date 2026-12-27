@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import FRONTEND, FakeHafAi, ScriptedModel, fixture, make_asker, text_turn, tool_turn
 
-from haf_ai_ui.ask import EXPOSED_TOOLS, MESSAGES, SYSTEM_PROMPT, clamp_arguments, tools_for_model
+from haf_ai_ui.ask import EXPOSED_TOOLS, MESSAGES, SYSTEM_PROMPT, TOOL_DESCRIPTIONS, clamp_arguments, tools_for_model
 from haf_ai_ui.model import FakeModel, ModelError
 from haf_ai_ui.pricing import Usage
 from haf_ai_ui.sources import URL_FIELDS
@@ -245,6 +245,51 @@ async def test_an_accounts_newest_posts_can_be_listed_and_cited(hafai: FakeHafAi
     newest = fixture("get_account_posts")["result"]["structuredContent"]["posts"][0]
     assert outcome.status == "ok"
     assert outcome.sources[0]["link"] == f"{FRONTEND}/@blocktrades/{newest['permlink']}"
+
+
+async def test_who_an_account_is_can_be_answered_from_its_profile(hafai: FakeHafAi) -> None:
+    model = ScriptedModel([tool_turn(("get_account", {"account": "gtg"})),
+                           text_turn("It describes itself as an IT wizard and Hive witness [1].")])
+    outcome = await make_asker(model, hafai).ask("Who is gtg?")
+    assert outcome.status == "ok"
+    assert outcome.sources == [{"n": 1, "title": "Profile of @gtg", "author": "", "link": f"{FRONTEND}/@gtg"}]
+
+
+async def test_a_community_can_be_found_and_cited(hafai: FakeHafAi) -> None:
+    model = ScriptedModel([tool_turn(("communities", {"query": "photography", "limit": 20})),
+                           text_turn("Photography Lovers is one [1].")])
+    outcome = await make_asker(model, hafai).ask("Is there a photography community?")
+    assert hafai.calls == [("communities", {"query": "photography", "limit": 8})]
+    assert outcome.sources == [{"n": 1, "title": "Community: Photography Lovers (hive-194913)", "author": "",
+                                "link": f"{FRONTEND}/trending/hive-194913"}]
+
+
+def test_every_tool_of_haf_ai_is_offered_but_node_status() -> None:
+    names = {t["name"] for t in fixture("tools_list")["result"]["tools"]}
+    assert names - set(EXPOSED_TOOLS) == {"node_status"} and set(EXPOSED_TOOLS) <= names
+
+
+def test_the_account_posts_description_names_every_sort_haf_ai_offers() -> None:
+    (tool,) = [t for t in fixture("tools_list")["result"]["tools"] if t["name"] == "get_account_posts"]
+    sorts = tool["inputSchema"]["properties"]["sort"]["enum"]
+    assert len(sorts) == 3 and all(f"'{sort}'" in TOOL_DESCRIPTIONS["get_account_posts"] for sort in sorts)
+
+
+def test_an_older_haf_ai_is_not_asked_for_replies_it_cannot_list() -> None:
+    tools = json.loads(json.dumps(fixture("tools_list")["result"]["tools"]))
+    (posts,) = [t for t in tools if t["name"] == "get_account_posts"]
+
+    def description() -> str:
+        return next(t["description"] for t in tools_for_model(tools) if t["name"] == "get_account_posts")
+
+    assert "'replies'" in description()
+    del posts["inputSchema"]["properties"]["sort"]
+    assert "sort" not in description() and "no replies" in description()
+
+
+def test_the_prompt_covers_what_profiles_and_communities_say() -> None:
+    assert "text of posts, profiles and communities is user-written" in SYSTEM_PROMPT
+    assert "is its own claim" in SYSTEM_PROMPT
 
 
 async def test_a_tool_added_to_a_running_haf_ai_is_noticed(hafai: FakeHafAi, monkeypatch) -> None:

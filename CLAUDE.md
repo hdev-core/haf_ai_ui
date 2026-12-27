@@ -4,8 +4,8 @@ Guidance for working on haf_ai_ui (Ask Hive), the demo front end for HAF AI.
 
 ## Project Overview
 
-A visitor asks a question; Claude answers it using only Hive posts it retrieves through HAF AI's
-MCP tools, and the page links every cited post. HAF AI (github.com/hdev-core/haf_ai) stays
+A visitor asks a question; Claude answers it using only the Hive posts, profiles and communities it
+retrieves through HAF AI's MCP tools, and the page links every cited one. HAF AI (github.com/hdev-core/haf_ai) stays
 model-free; the model, its key and its spending live only here.
 
 ## Directory Structure
@@ -17,7 +17,7 @@ src/haf_ai_ui/
   ask.py       one question: tool loop, system prompt, exposed tools, argument caps, outcomes
   model.py     AnthropicModel (official SDK, beta endpoint for fallbacks), FakeModel, key file
   hafai.py     MCP JSON-RPC client for HAF AI (Streamable HTTP, JSON or SSE answers)
-  sources.py   tool results -> what the model sees (no URLs, numbered posts), server-built links
+  sources.py   tool results -> what the model sees (no URLs, numbered sources), server-built links
   text.py      model text -> page text (links removed, citations checked)
   spend.py     daily cap with per-call reservations, kept in a file
   limits.py    per-visitor limits, visitor identity (trusted X-Real-IP, IPv6 /64)
@@ -43,7 +43,7 @@ On Windows the compiled mypy wheel can be blocked by Application Control:
 ## Rules that hold the design together
 
 - **The model never sees a URL, and the page shows only server-built links.** `sources.py`
-  strips `link`/`citation`/`url` fields and numbers posts; `text.py` removes any link the model
+  strips `link`/`citation`/`url` fields and numbers posts, profiles and communities; `text.py` removes any link the model
   writes and drops citations of unknown numbers. An answer with no valid citation is not shown.
 - **No front end is favoured.** Links use `HAF_AI_UI_FRONTEND_URL`; the system prompt forbids
   recommending or comparing apps. Never name a front end in the prompt, the tool descriptions
