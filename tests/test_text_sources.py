@@ -85,6 +85,70 @@ def test_registry_numbers_posts_and_builds_links() -> None:
     assert again["posts"][0]["source"] == 1
 
 
+def content(name: str) -> dict:
+    return fixture(name)["result"]["structuredContent"]
+
+
+def test_profiles_and_communities_are_numbered_and_linked_to_the_front_end() -> None:
+    reg = SourceRegistry("https://hive.blog/", "https://node.example/haf-ai-api")
+    profile = json.loads(reg.prepare(content("get_account")))
+    listed = json.loads(reg.prepare(content("communities")))
+    one = json.loads(reg.prepare(content("communities_one")))
+    assert profile["source"] == 1 and "link" not in profile and "citation" not in profile
+    assert [c["source"] for c in listed["communities"]] == list(range(2, 2 + len(listed["communities"])))
+    (devs,) = one["communities"]
+    # The team's accounts were named, not read: only the community itself is a source.
+    assert len(devs["team"]) == 8 and not any("source" in member for member in devs["team"])
+    assert reg.numbers() == set(range(1, devs["source"] + 1))
+    shown = [reg.get(n) for n in (1, 2, devs["source"])]
+    assert [s and (s.title, s.author, s.link) for s in shown] == [
+        ("Profile of @gtg", "", "https://hive.blog/@gtg"),
+        ("Community: Photography Lovers", "", "https://hive.blog/trending/hive-194913"),
+        ("Community: HiveDevs", "", "https://hive.blog/trending/hive-139531"),
+    ]
+    assert json.loads(reg.prepare(content("get_account")))["source"] == 1  # again: the same number
+
+
+def test_each_profile_has_its_own_number() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    for account in ("alice", "bob"):
+        reg.prepare({"account": account, "followers": 1})
+    assert [s.link for n in (1, 2) if (s := reg.get(n))] == ["https://hive.blog/@alice", "https://hive.blog/@bob"]
+
+
+def test_a_post_answered_is_not_a_source_until_it_is_read() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    shown = json.loads(reg.prepare(content("get_account_replies")))
+    assert [p["source"] for p in shown["posts"]] == [1, 2, 3] == sorted(reg.numbers())
+    assert all(isinstance(p["in_reply_to"], str) for p in shown["posts"])
+
+
+@pytest.mark.parametrize("item", [
+    {"account": "../evil", "followers": 1}, {"account": "Alice", "followers": 1}, {"account": ["a"], "followers": 1},
+    {"account": "alice", "role": "mod"}, {"community": "hive-1/../x", "subscribers": 1},
+    {"community": "hive-1\n", "subscribers": 1}, {"community": 7, "subscribers": 1}, {"community": "hive-139531"},
+    {"author": "Alice", "permlink": "p", "community": "hive-139531"},
+])
+def test_nothing_else_becomes_a_source(item: dict) -> None:
+    reg = SourceRegistry("https://hive.blog")
+    assert "source" not in json.loads(reg.prepare({"items": [item]}))["items"][0] and not reg.numbers()
+
+
+def test_a_community_title_cannot_carry_an_address_and_may_be_missing() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    reg.prepare({"communities": [{"community": "hive-1", "subscribers": 1, "title": "Win at evil.com now"},
+                                 {"community": "hive-2", "subscribers": 1, "title": None}]})
+    assert [s.title for n in (1, 2) if (s := reg.get(n))] == ["Community: Win at now", "Community: hive-2"]
+
+
+def test_a_post_by_an_account_called_trending_is_not_a_community() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    reg.prepare({"posts": [{"author": "trending", "permlink": "hive-139531", "title": "t"}]})
+    reg.prepare({"communities": [{"community": "hive-139531", "subscribers": 1, "title": "HiveDevs"}]})
+    assert [s.link for n in (1, 2) if (s := reg.get(n))] == [
+        "https://hive.blog/@trending/hive-139531", "https://hive.blog/trending/hive-139531"]
+
+
 SIGNED = "https://node.example/haf-ai-api/go/@alice/a-post?c=haf-ai-ui&s=AbCd-_0123xy"
 
 
