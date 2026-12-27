@@ -18,6 +18,8 @@ MAX_ANSWER_CHARS = 4000
 # Bounded parts and excluded delimiters keep these linear.
 _MD_LINK = re.compile(r"!?\[([^\[\]\n]{0,300})\]\(([^()\s]{0,2000})(?:\s{1,3}\"[^\"\n]{0,300}\")?\)")
 _CITE = re.compile(r"\[\s{0,3}(\d{1,3}(?:\s{0,3}(?:[,;]|-|–)\s{0,3}\d{1,3}){0,9})\s{0,3}\]")
+# Bold marks, which the page would show as they are; "2**3" is not one.
+_BOLD = re.compile(r"(?<![\w*])\*\*(?=[^\s*])|(?<=[^\s*])\*\*(?![\w*])")
 _CONTROL = re.compile(r"[\u0000-\u0008\u000b-\u001f\u007f-\u009f​-‏ -‮⁠-⁯﻿]")
 _TOKEN = re.compile(r"\S+")
 # Dots written to dodge filters: evil[.]com, evil(.)com, and look-alike dots.
@@ -94,6 +96,8 @@ def _citation_numbers(group: str) -> list[int]:
 def clean_answer(text: str, valid: set[int]) -> tuple[str, list[int]]:
     """(answer for the page, cited source numbers in first-cited order)."""
     text = _CONTROL.sub("", text[: MAX_ANSWER_CHARS * 2])
+    # Before the addresses go: one inside bold text would take one of its two marks along.
+    text = _BOLD.sub("", text)
     # A markdown link whose label is a citation keeps the citation: [1](note) -> [1].
     text = _MD_LINK.sub(lambda m: f"[{m.group(1)}]" if m.group(1).strip().isdigit() else m.group(1), text)
     # Detach citations from the word before them, so removing that word cannot take them along.

@@ -43,6 +43,17 @@ def test_ordinary_text_is_kept(text: str) -> None:
     assert clean_answer(text, {1})[0] == text
 
 
+@pytest.mark.parametrize(("text", "shown"), [
+    ("- **Photography** (hive-1) is one [1].", "- Photography (hive-1) is one [1]."),
+    ("**All of it [1].**", "All of it [1]."),
+    ("- **evil.com reset (5 Dec):** a joke [1].", "- reset (5 Dec): a joke [1]."),
+    ("see **[x]**(https://evil.example/a) now [1]", "see x now [1]"),
+    ("2**3 is 8, a * b, 5 ** 2 and *one* [1].", "2**3 is 8, a * b, 5 ** 2 and *one* [1]."),
+])
+def test_bold_marks_are_removed(text: str, shown: str) -> None:
+    assert clean_answer(text, {1})[0] == shown
+
+
 def test_citations_are_filtered_and_ordered() -> None:
     answer, cited = clean_answer("A [3]. B [1; 3, 7]. C [7]. D [2,2].", {1, 2, 3})
     assert answer == "A [3]. B [1][3]. C. D [2][2]."
@@ -62,7 +73,7 @@ def test_answer_length_is_capped() -> None:
 @pytest.mark.parametrize(
     "hostile",
     ["a." * 20000, "[" * 20000 + "](", "[1," * 20000, "x" * 40000 + ".com", ("a-" * 30 + ".") * 2000,
-     "](" * 20000, "![" * 20000],
+     "](" * 20000, "![" * 20000, "**" * 20000, "**a" * 13000],
 )
 def test_cleaning_stays_fast_on_hostile_text(hostile: str) -> None:
     start = time.perf_counter()
