@@ -103,10 +103,18 @@ def test_profiles_and_communities_are_numbered_and_linked_to_the_front_end() -> 
     shown = [reg.get(n) for n in (1, 2, devs["source"])]
     assert [s and (s.title, s.author, s.link) for s in shown] == [
         ("Profile of @gtg", "", "https://hive.blog/@gtg"),
-        ("Community: Photography Lovers", "", "https://hive.blog/trending/hive-194913"),
-        ("Community: HiveDevs", "", "https://hive.blog/trending/hive-139531"),
+        ("Community: Photography Lovers (hive-194913)", "", "https://hive.blog/trending/hive-194913"),
+        ("Community: HiveDevs (hive-139531)", "", "https://hive.blog/trending/hive-139531"),
     ]
     assert json.loads(reg.prepare(content("get_account")))["source"] == 1  # again: the same number
+
+
+def test_long_community_texts_are_cut() -> None:
+    texts = {"description": "d" * 2000, "rules": "r" * 2000, "about": "a" * 300}
+    data = {"communities": [{"community": "hive-1234567890", "subscribers": 1, "title": "T", **texts}]}
+    (shown,) = json.loads(SourceRegistry("https://hive.blog").prepare(data))["communities"]
+    assert (len(shown["description"]), len(shown["rules"]), len(shown["about"])) == (600, 600, 300)
+    assert shown["source"] == 1
 
 
 def test_each_profile_has_its_own_number() -> None:
@@ -138,7 +146,7 @@ def test_a_community_title_cannot_carry_an_address_and_may_be_missing() -> None:
     reg = SourceRegistry("https://hive.blog")
     reg.prepare({"communities": [{"community": "hive-1", "subscribers": 1, "title": "Win at evil.com now"},
                                  {"community": "hive-2", "subscribers": 1, "title": None}]})
-    assert [s.title for n in (1, 2) if (s := reg.get(n))] == ["Community: Win at now", "Community: hive-2"]
+    assert [s.title for n in (1, 2) if (s := reg.get(n))] == ["Community: Win at now (hive-1)", "Community: hive-2"]
 
 
 def test_a_post_by_an_account_called_trending_is_not_a_community() -> None:

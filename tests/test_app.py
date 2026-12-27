@@ -137,16 +137,18 @@ for (const resolver of [null, "https://node.example/haf-ai-api/"]) {
   config = {frontend: {url: "https://hive.blog"}, resolver};
   out.push([safeLink("https://hive.blog/@a/p"), safeLink("https://node.example/haf-ai-api/go/@a/p?c=haf-ai-ui&s=x"),
             safeLink("https://evil.example/go/@a/p"), safeLink("https://hive.blog/trending/hive-139531"),
-            safeLink("https://hive.blog/login"), safeLink("https://evil.example/trending/hive-139531")]);
+            safeLink("https://hive.blog/login"), safeLink("https://evil.example/trending/hive-139531"),
+            ...["/trending/photography", "/trending/hive-1/../../login", "/trending/hive-1?x=1",
+                "/trending/x/trending/hive-1"].map((path) => safeLink("https://hive.blog" + path))]);
 }
 console.log(JSON.stringify(out));
 """
     done = subprocess.run(["node", "-e", "let config;" + probe], capture_output=True, text=True, check=True)
     community = "https://hive.blog/trending/hive-139531"
     assert json.loads(done.stdout) == [
-        ["https://hive.blog/@a/p", None, None, community, None, None],
+        ["https://hive.blog/@a/p", None, None, community, None, None, *[None] * 4],
         ["https://hive.blog/@a/p", "https://node.example/haf-ai-api/go/@a/p?c=haf-ai-ui&s=x", None, community,
-         None, None],
+         None, None, *[None] * 4],
     ]
 
 

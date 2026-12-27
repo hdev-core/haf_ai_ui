@@ -51,6 +51,12 @@ def system_prompt() -> str:
 # front ends and promise links, and this page must favour no front end and show no model-made
 # link. The input schemas still come from HAF AI. node_status is left out: it says nothing about
 # Hive content.
+_ACCOUNT_POSTS_NSFW = (
+    "Posts tagged NSFW are left out unless nsfw is true: newest_created is the date of the newest "
+    "item of the list even when it was left out, so when it is later than the first one listed, say "
+    "that a newer one is hidden. A text starting 'This is a cross post of' repeats someone else's "
+    "post: credit that author."
+)
 TOOL_DESCRIPTIONS = {
     "search_posts": (
         "Search Hive posts by meaning. Returns up to 8 posts, each with a source number, title, "
@@ -69,11 +75,7 @@ TOOL_DESCRIPTIONS = {
         "'replies' (the answers it received, each by its own author: credit that author). For "
         "comments and replies, in_reply_to is the id of the post or comment answered, whose text is "
         "not included: get_posts fetches it. Use this tool whenever the question is about what an "
-        "account posted or commented, above all recently or last. "
-        "Posts tagged NSFW are left out unless nsfw is true: newest_created is the date of the "
-        "account's newest post even when it was left out, so when it is later than the first post "
-        "listed, say that a newer post is hidden. A text starting 'This is a cross post of' "
-        "repeats someone else's post: credit that author."
+        "account posted or commented, above all recently or last. " + _ACCOUNT_POSTS_NSFW
     ),
     "get_account": (
         "Get one Hive account's profile, with a source number: display name, about, location, "
@@ -85,7 +87,8 @@ TOOL_DESCRIPTIONS = {
         "Find Hive communities, each with a source number, title, about and activity. query: one or "
         "two topic words; every word must be in the title or about. community: instead of query, "
         "one community's 'hive-NNNNNN' name, for its description, rules and team (8 members at most "
-        "are listed; team_size counts all). Neither: the top communities. Use it to find the "
+        "are listed; team_size counts all; a community names its team itself, so a listed account may "
+        "not have agreed). Neither: the top communities. Use it to find the "
         "'hive-NNNNNN' name get_ranked_posts and search_posts take. NSFW communities are left out of "
         "lists unless nsfw is true. active_authors, pending_posts and pending_payout (HBD) count "
         "posts and comments of the last 7 days."
@@ -102,6 +105,14 @@ TOOL_DESCRIPTIONS = {
         "with a source number. The address of a reply opens that reply and the replies under it."
     ),
 }
+# For a HAF AI older than the sorts. It ignores an argument it does not know, so asked for replies
+# it would list the account's own posts, and they would be cited as replies.
+ACCOUNT_POSTS_WITHOUT_SORT = (
+    "List one Hive account's own posts, newest first (no replies, no reblogs): the newest 8 at most, "
+    "each with a source number, title, date and an excerpt. author: the account name. Use it "
+    "whenever the question is about what an account posted, above all recently or last. "
+    + _ACCOUNT_POSTS_NSFW
+)
 EXPOSED_TOOLS = tuple(sorted(TOOL_DESCRIPTIONS))
 # The tools HAF AI's per-client search limit counts (haf_ai web.py SEARCH_TOOLS, kept the
 # same by hand): each runs a HiveSense vector search.
@@ -155,7 +166,10 @@ def tools_for_model(mcp_tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for name in EXPOSED_TOOLS:
         tool = by_name.get(name)
         if tool and isinstance(tool.get("inputSchema"), dict):
-            out.append({"name": name, "description": TOOL_DESCRIPTIONS[name], "input_schema": tool["inputSchema"]})
+            schema, description = tool["inputSchema"], TOOL_DESCRIPTIONS[name]
+            if name == "get_account_posts" and "sort" not in (schema.get("properties") or {}):
+                description = ACCOUNT_POSTS_WITHOUT_SORT
+            out.append({"name": name, "description": description, "input_schema": schema})
     return out
 
 
@@ -305,9 +319,9 @@ class Asker:
         return Outcome("ok", answer, sources, spent, tool_calls)
 
 
-_BUSY = json.dumps({"error": {"code": "rate_limited", "message": "the demo is busy: answer from the posts "
+_BUSY = json.dumps({"error": {"code": "rate_limited", "message": "the demo is busy: answer from the sources "
                                                                  "already retrieved, or say so"}})
-_LIMIT_REACHED = json.dumps({"error": "tool call limit reached: answer from the posts already retrieved"})
+_LIMIT_REACHED = json.dumps({"error": "tool call limit reached: answer from the sources already retrieved"})
 
 
 def _block_json(block: Any) -> Any:

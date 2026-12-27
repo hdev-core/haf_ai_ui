@@ -29,6 +29,9 @@ URL_FIELDS = frozenset({"link", "citation", "url", "parent_link", "resolved_from
 LIST_LIMIT = 8
 TEXT_CHARS = 1500
 SHORT_TEXT_CHARS = 400
+# A community's own description and its rules, each: HAF AI allows 2,000 characters, and in a
+# non-Latin script that much can push the next model call's cost bound past a visitor's share.
+COMMUNITY_TEXT_CHARS = 600
 MAX_RESULT_CHARS = 12_000
 MAX_SOURCES = 40
 TITLE_CHARS = 200
@@ -62,8 +65,9 @@ def _plain(text: str, limit: int) -> str:
 
 def _sanitise(value: Any, text_chars: int, list_limit: int) -> Any:
     if isinstance(value, dict):
+        caps = {"text": text_chars, "description": COMMUNITY_TEXT_CHARS, "rules": COMMUNITY_TEXT_CHARS}
         return {
-            k: (v[:text_chars] if k == "text" and isinstance(v, str) else _sanitise(v, text_chars, list_limit))
+            k: (v[: caps[k]] if k in caps and isinstance(v, str) else _sanitise(v, text_chars, list_limit))
             for k, v in value.items()
             if k not in URL_FIELDS
         }
@@ -125,7 +129,9 @@ class SourceRegistry:
             return self._add(("/@", account), f"Profile of @{account}", f"{self.frontend_url}/@{account}")
         if "subscribers" in item and isinstance(community, str) and COMMUNITY_RE.match(community):
             link = f"{self.frontend_url}/trending/{community}"
-            return self._add(("/trending", community), f"Community: {shown or community}", link)
+            # With the id: titles are free text, and any community can take another's.
+            label = f"Community: {shown} ({community})" if shown else f"Community: {community}"
+            return self._add(("/trending", community), label, link)
         return None
 
     def _link(self, author: str, permlink: str) -> str:

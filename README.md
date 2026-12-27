@@ -66,6 +66,10 @@ Open http://127.0.0.1:8080. With the default `HAF_AI_UI_MODEL=fake` there is no 
 searches HAF AI with the question and lists the posts it found, cited the same way a real answer
 would be. Everything around the model (tools, sources, citations, limits, the page) is real.
 
+Account profiles, communities, and an account's comments and replies need a HAF AI that offers
+`get_account`, `communities` and the `sort` of `get_account_posts`. With an older one the page
+works without them, so upgrade HAF AI first.
+
 ## Run it with Claude
 
 1. Create an API key in its own Claude Console workspace, and set a monthly spend limit on that

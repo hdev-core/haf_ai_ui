@@ -13,7 +13,9 @@ function setStatus(text) {
 function safeLink(href) {
   if (!config || typeof href !== "string") return null;
   const frontend = config.frontend.url.replace(/\/+$/, "");
-  const bases = [frontend + "/@", frontend + "/trending/hive-"];
+  const community = frontend + "/trending/";
+  if (href.startsWith(community) && /^hive-\d{1,10}$/.test(href.slice(community.length))) return href;
+  const bases = [frontend + "/@"];
   if (config.resolver) bases.push(config.resolver.replace(/\/+$/, "") + "/go/@");
   return bases.some((base) => href.startsWith(base)) ? href : null;
 }
