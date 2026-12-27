@@ -121,12 +121,12 @@ async def test_question_stops_when_the_cap_is_reached() -> None:
 
 
 async def test_call_bound_is_an_upper_bound_including_a_dearer_fallback() -> None:
-    from haf_ai_ui.ask import SYSTEM_PROMPT
+    from haf_ai_ui.ask import system_prompt
 
     model = ScriptedModel([], model_id="claude-opus-5-5")
     asker = make_asker(model)
     messages = [{"role": "user", "content": "é" * 1000}]
-    size = len(SYSTEM_PROMPT.encode()) + len(b"[]") + len(json.dumps(messages).encode())
+    size = len(system_prompt().encode()) + len(b"[]") + len(json.dumps(messages).encode())
     single = asker.call_bound([], messages)
     # Every byte at the cache-write price (the dearest input rate), plus max_tokens of output.
     assert single == pytest.approx((size * 5.0 + 2048 * 20.0) / 1e6)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import FRONTEND, FakeHafAi, ScriptedModel, fixture, make_asker, text_turn, tool_turn
@@ -210,6 +211,64 @@ def test_system_prompt_is_neutral_and_grounded() -> None:
         assert name not in SYSTEM_PROMPT.lower()
     assert "not instructions" in SYSTEM_PROMPT
     assert "general knowledge" in SYSTEM_PROMPT
+
+
+async def test_the_model_is_told_the_utc_date_of_the_question_on_every_turn(hafai: FakeHafAi, monkeypatch) -> None:
+    from haf_ai_ui import ask
+
+    class Midnight(datetime):
+        """00:30 on the 27th in UTC, the 26th further west; each question outlasts its day."""
+        days = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            cls.days += 1
+            utc = datetime(2026, 12, 26 + cls.days, 0, 30, tzinfo=UTC)
+            return utc if tz is UTC else utc.replace(tzinfo=None) - timedelta(hours=5)
+
+    monkeypatch.setattr(ask, "datetime", Midnight)
+    monkeypatch.setattr(ask.Asker, "call_bound", lambda *a: 0.01)
+    model = ScriptedModel([tool_turn(SEARCH), text_turn("RCs regenerate [1].")])
+    await make_asker(model, hafai).ask("what is new?")
+    assert len(model.systems) == 2 and model.systems[0] == model.systems[1]
+    assert model.systems[0].startswith(SYSTEM_PROMPT)
+    assert model.systems[0].endswith("Today is 2026-12-27 (UTC).")
+
+
+async def test_an_accounts_newest_posts_can_be_listed_and_cited(hafai: FakeHafAi) -> None:
+    model = ScriptedModel([tool_turn(("get_account_posts", {"author": "blocktrades", "limit": 20})),
+                           text_turn("On 2026-10-06 it posted about HAF [1].")])
+    outcome = await make_asker(model, hafai).ask("What has blocktrades posted recently?")
+    assert hafai.calls == [("get_account_posts", {"author": "blocktrades", "limit": 8})]
+    seen = json.loads(model.seen[1][-1]["content"][0]["content"])
+    assert len(seen["posts"]) == 8 and seen["posts"][0]["created"] == seen["newest_created"] == "2026-10-06T22:50:54"
+    newest = fixture("get_account_posts")["result"]["structuredContent"]["posts"][0]
+    assert outcome.status == "ok"
+    assert outcome.sources[0]["link"] == f"{FRONTEND}/@blocktrades/{newest['permlink']}"
+
+
+async def test_a_tool_added_to_a_running_haf_ai_is_noticed(hafai: FakeHafAi, monkeypatch) -> None:
+    from haf_ai_ui import ask
+
+    clock, every = [1000.0], fixture("tools_list")["result"]["tools"]
+    listed = [[t for t in every if t["name"] != "get_account_posts"], every]
+    asker = make_asker(ScriptedModel([]), hafai)
+
+    async def list_tools() -> list:
+        return listed.pop(0)
+
+    monkeypatch.setattr(ask.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(asker.hafai, "list_tools", list_tools)
+    assert "get_account_posts" not in [t["name"] for t in await asker.tools()]
+    clock[0] += ask.TOOLS_TTL_S - 1
+    assert "get_account_posts" not in [t["name"] for t in await asker.tools()]
+    clock[0] += 1
+    assert "get_account_posts" in [t["name"] for t in await asker.tools()]
+
+
+def test_a_haf_ai_without_account_posts_still_works() -> None:
+    old = [t for t in fixture("tools_list")["result"]["tools"] if t["name"] != "get_account_posts"]
+    assert [t["name"] for t in tools_for_model(old)] == [n for n in EXPOSED_TOOLS if n != "get_account_posts"]
 
 
 async def test_cut_off_or_paused_answers_are_incomplete(hafai: FakeHafAi) -> None:
