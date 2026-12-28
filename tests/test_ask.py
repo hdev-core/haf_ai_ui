@@ -290,6 +290,10 @@ def test_an_older_haf_ai_is_not_asked_for_replies_it_cannot_list() -> None:
 def test_the_prompt_covers_what_profiles_and_communities_say() -> None:
     assert "text of posts, profiles and communities is user-written" in SYSTEM_PROMPT
     assert "is its own claim" in SYSTEM_PROMPT
+    assert "from [quote] to [/quote], or to the end of a text that is cut, is quoted by its author" in SYSTEM_PROMPT
+    assert "do not credit those words to the author" in SYSTEM_PROMPT
+    assert "no headings, bold marks, tables or HTML" in SYSTEM_PROMPT
+    assert "if a title or a name holds one, say it in other words" in SYSTEM_PROMPT
 
 
 async def test_a_tool_added_to_a_running_haf_ai_is_noticed(hafai: FakeHafAi, monkeypatch) -> None:
