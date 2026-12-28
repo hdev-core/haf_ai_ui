@@ -37,7 +37,7 @@ def build(settings: Settings) -> tuple[Asker, httpx.AsyncClient]:
                   max_rounds=settings.max_rounds, max_tool_calls=settings.max_tool_calls,
                   max_tokens=settings.max_tokens,
                   call_budget=CallBudget(settings.hafai_calls_per_min, settings.hafai_searches_per_min),
-                  resolver_url=settings.resolver_url)
+                  resolver_url=settings.resolver_url, reports_url=settings.reports_url)
     return asker, http
 
 

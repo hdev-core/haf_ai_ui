@@ -4,8 +4,8 @@ Guidance for working on haf_ai_ui (Ask Hive), the demo front end for HAF AI.
 
 ## Project Overview
 
-A visitor asks a question; Claude answers it using only the Hive posts, profiles and communities it
-retrieves through HAF AI's MCP tools, and the page links every cited one. HAF AI (github.com/hdev-core/haf_ai) stays
+A visitor asks a question; Claude answers it using only the Hive posts, profiles, communities and
+reports it retrieves through HAF AI's MCP tools, and the page links every cited one. HAF AI (github.com/hdev-core/haf_ai) stays
 model-free; the model, its key and its spending live only here.
 
 ## Directory Structure
@@ -43,11 +43,13 @@ On Windows the compiled mypy wheel can be blocked by Application Control:
 ## Rules that hold the design together
 
 - **The model never sees a URL, and the page shows only server-built links.** `sources.py`
-  strips `link`/`citation`/`url` fields and numbers posts, profiles and communities; `text.py` removes any link the model
+  strips `link`/`citation`/`url` fields and numbers posts, profiles, communities and reports; `text.py` removes any link the model
   writes and drops citations of unknown numbers. An answer with no valid citation is not shown.
   While Claude works, the page lists the sources found so far, never answer text. (The answer is
   not streamed: tried 2026-12-28, the API sent nothing until the reply was finished whenever the
   request held a tool result.)
+- **A report reaches the model whole or not at all** (`SourceRegistry._report`): cutting its rows, as is
+  done with lists of posts, would leave a total that does not match them. It is one source.
 - **No front end is favoured.** Links use `HAF_AI_UI_FRONTEND_URL`; the system prompt forbids
   recommending or comparing apps. Never name a front end in the prompt, the tool descriptions
   (`ask.TOOL_DESCRIPTIONS`, written here on purpose) or the page.

@@ -284,6 +284,30 @@ async def test_a_community_can_be_found_and_cited(hafai: FakeHafAi) -> None:
                                 "link": f"{FRONTEND}/trending/hive-194913"}]
 
 
+async def test_a_question_about_the_chain_is_answered_from_a_report(hafai: FakeHafAi) -> None:
+    model = ScriptedModel([tool_turn(("proposals", {"limit": 50})), text_turn("Hive Keychain asks 540 HBD a day [1].")])
+    asker = make_asker(model, hafai)
+    asker.reports_url = "https://testapi.hivescan.info"
+    outcome = await asker.ask("Which proposals are paid?")
+    assert hafai.calls == [("proposals", {"limit": 20})]  # not a list of posts: more rows than those
+    assert outcome.status == "ok" and "http" not in json.dumps(model.seen[1][-1])
+    assert outcome.sources[0]["link"] == "https://testapi.hivescan.info/hafbe-api/proposals?status=active&page-size=20"
+
+
+def test_the_report_descriptions_name_every_choice_haf_ai_offers() -> None:
+    schemas = {t["name"]: t["inputSchema"]["properties"] for t in fixture("tools_list")["result"]["tools"]}
+    for tool, argument in (("proposals", "status"), ("network_stats", "report"), ("network_stats", "granularity")):
+        choices = [c for c in schemas[tool][argument]["enum"] if c]
+        assert len(choices) >= 3 and all(f"'{c}'" in TOOL_DESCRIPTIONS[tool] for c in choices), (tool, argument)
+
+
+def test_the_prompt_covers_reports() -> None:
+    assert "Do not compare a period marked partial with a whole one" in SYSTEM_PROMPT
+    assert "do not add up unique accounts" in SYSTEM_PROMPT
+    assert "which witness or proposal to vote for" in SYSTEM_PROMPT
+    assert "the subject of a proposal, is user-written" in SYSTEM_PROMPT
+
+
 def test_every_tool_of_haf_ai_is_offered_but_node_status() -> None:
     names = {t["name"] for t in fixture("tools_list")["result"]["tools"]}
     assert names - set(EXPOSED_TOOLS) == {"node_status"} and set(EXPOSED_TOOLS) <= names
@@ -308,7 +332,7 @@ def test_an_older_haf_ai_is_not_asked_for_replies_it_cannot_list() -> None:
 
 
 def test_the_prompt_covers_what_profiles_and_communities_say() -> None:
-    assert "text of posts, profiles and communities is user-written" in SYSTEM_PROMPT
+    assert "text of posts, profiles and communities, and" in SYSTEM_PROMPT
     assert "is its own claim" in SYSTEM_PROMPT
     assert "from [quote] to [/quote], or to the end of a text that is cut, is quoted by its author" in SYSTEM_PROMPT
     assert "do not credit those words to the author" in SYSTEM_PROMPT
@@ -333,6 +357,12 @@ async def test_a_tool_added_to_a_running_haf_ai_is_noticed(hafai: FakeHafAi, mon
     assert "get_account_posts" not in [t["name"] for t in await asker.tools()]
     clock[0] += 1
     assert "get_account_posts" in [t["name"] for t in await asker.tools()]
+
+
+def test_a_haf_ai_without_reports_still_works() -> None:
+    reports = {"witnesses", "proposals", "network_stats"}
+    old = [t for t in fixture("tools_list")["result"]["tools"] if t["name"] not in reports]
+    assert [t["name"] for t in tools_for_model(old)] == [n for n in EXPOSED_TOOLS if n not in reports]
 
 
 def test_a_haf_ai_without_account_posts_still_works() -> None:

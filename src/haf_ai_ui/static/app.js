@@ -1,6 +1,6 @@
 // Ask Hive demo page. Everything from the server is rendered as text; the only links are the
-// source links the server built, and each is checked to point at the configured front end (or
-// at the configured HAF AI citation resolver, which redirects there).
+// source links the server built, and each is checked to point at the configured front end, at the
+// configured HAF AI citation resolver (which redirects there) or at a raw report of its node.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +15,10 @@ function safeLink(href) {
   const frontend = config.frontend.url.replace(/\/+$/, "");
   const community = frontend + "/trending/";
   if (href.startsWith(community) && /^hive-\d{1,10}$/.test(href.slice(community.length))) return href;
+  // The path of a raw report: sources.py REPORT_LINK_RE has the same.
+  const report =
+    /^\/(?:hafbe-api|haf-stats-api)(?:\/[a-z0-9][a-z0-9.-]{0,40}){1,5}(?:\?[A-Za-z0-9=&%+._-]{1,300})?$/;
+  if (href.startsWith(config.reports + "/") && report.test(href.slice(config.reports.length))) return href;
   const bases = [frontend + "/@"];
   if (config.resolver) bases.push(config.resolver.replace(/\/+$/, "") + "/go/@");
   return bases.some((base) => href.startsWith(base)) ? href : null;
@@ -55,18 +59,20 @@ function renderSources(sources, listId) {
   const cited = new Set();
   for (const s of sources) {
     const href = safeLink(s.link);
-    if (!href || !Number.isInteger(s.n)) continue;
+    if ((!href && s.link !== "") || !Number.isInteger(s.n)) continue;
     cited.add(s.n);
     const li = document.createElement("li");
     li.id = listId + "-" + s.n;
     li.value = s.n;
-    const a = document.createElement("a");
-    a.href = href;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer nofollow ugc";
-    a.textContent = s.title || "Untitled post";
-    li.appendChild(a);
-    if (s.author) { // a profile or a community has none
+    const label = document.createElement(href ? "a" : "span"); // a report may have no public address
+    if (href) {
+      label.href = href;
+      label.target = "_blank";
+      label.rel = "noopener noreferrer nofollow ugc";
+    }
+    label.textContent = s.title || "Untitled post";
+    li.appendChild(label);
+    if (s.author) { // a profile, a community or a report has none
       const by = document.createElement("span");
       by.className = "muted";
       by.textContent = " by @" + s.author;
@@ -125,7 +131,7 @@ async function loadConfig() {
     setStatus("The demo is not reachable right now. Reload the page to try again.");
     return;
   }
-  $("links-on").textContent = "Source links open on " + config.frontend.name + ".";
+  $("links-on").textContent = "Source links open on " + config.frontend.name + "; a report opens as raw data from the node.";
   $("limits").textContent = "Each visitor can ask " + config.limits.per_10min +
     " questions per 10 minutes and " + config.limits.per_day + " per day.";
   $("connect-link").hidden = !config.connect;

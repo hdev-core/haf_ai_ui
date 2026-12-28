@@ -1,4 +1,4 @@
-"""Posts, profiles and communities the model has seen, numbered, with links the server builds itself.
+"""Posts, profiles, communities and reports the model has seen, numbered, with links the server checks.
 
 The model never sees a URL: every one of them in a tool result gets a source number instead of HAF
 AI's `link` and `citation` fields, and the model cites those numbers. Only numbered sources can be
@@ -7,7 +7,9 @@ cited. A profile's link is `<front end>/@account` and a community's
 `<front end>/@author/permlink`, built here from an author and permlink that passed the same shape
 checks HAF AI applies, or, with a resolver set, the signed
 `<resolver>/go/@author/permlink?c=haf-ai-ui&s=...` link HAF AI returned for that same post, taken
-only when it matches that form exactly.
+only when it matches that form exactly. A report (witnesses, proposals, network figures) is one
+source; its link is the raw report HAF AI names, taken only at `reports_url`, the HAF AI node's own
+address, in the form REPORT_LINK_RE allows. Otherwise the report is listed without a link.
 """
 
 from __future__ import annotations
@@ -27,12 +29,18 @@ PERMLINK_RE = re.compile(r"\A[a-z0-9][a-z0-9_.-]{0,255}\Z")
 URL_FIELDS = frozenset({"link", "citation", "url", "parent_link", "resolved_from"})
 # At most this many items of any list reach the model, and each post text at most TEXT_CHARS.
 LIST_LIMIT = 8
+# A report is short rows of figures, and a cut one would not match its total: HAF AI sends 41 at most.
+REPORT_ROWS = 50
 TEXT_CHARS = 1500
 SHORT_TEXT_CHARS = 400
 # A community's own description and its rules, each: HAF AI allows 2,000 characters, and in a
 # non-Latin script that much can push the next model call's cost bound past a visitor's share.
 COMMUNITY_TEXT_CHARS = 600
 MAX_RESULT_CHARS = 12_000
+# The path of a raw report on the node (static/app.js safeLink has the same).
+REPORT_LINK_RE = re.compile(
+    r"\A/(?:hafbe-api|haf-stats-api)(?:/[a-z0-9][a-z0-9.-]{0,40}){1,5}(?:\?[A-Za-z0-9=&%+._-]{1,300})?\Z"
+)
 MAX_SOURCES = 40
 TITLE_CHARS = 200
 
@@ -49,7 +57,7 @@ def is_post_id(author: object, permlink: object) -> bool:
 @dataclass(frozen=True)
 class Source:
     n: int
-    author: str  # "" for a profile or a community: nobody wrote it as a post
+    author: str  # "" for a profile, a community or a report: nobody wrote it as a post
     permlink: str
     title: str
     link: str
@@ -89,9 +97,10 @@ class SourceRegistry:
     resolver) `frontend_url`'s direct link. Only the signature is taken from a tool result: the
     rest of the link must equal what is built here from the checked post id."""
 
-    def __init__(self, frontend_url: str, resolver_url: str = ""):
+    def __init__(self, frontend_url: str, resolver_url: str = "", reports_url: str = ""):
         self.frontend_url = frontend_url.rstrip("/")
         self.resolver_url = resolver_url.rstrip("/")
+        self.reports_url = reports_url
         self._by_id: dict[tuple[str, str], Source] = {}  # a "/" starts no author: the others' keys
         self._by_n: dict[int, Source] = {}
         self._signed: dict[tuple[str, str], str] = {}
@@ -166,8 +175,23 @@ class SourceRegistry:
             return [self._number(v) for v in value]
         return value
 
+    def _report(self, data: dict[str, Any]) -> str:
+        """A report whole, as one source, or not at all: rows left out would make its totals wrong."""
+        shaped = _sanitise(data, TEXT_CHARS, REPORT_ROWS)
+        content = json.dumps(shaped, ensure_ascii=False)
+        if len(content) > MAX_RESULT_CHARS:
+            return json.dumps({"error": "result too large to show: ask for fewer rows"})
+        link = data.get("link")
+        path = link.removeprefix(self.reports_url) if self.reports_url and isinstance(link, str) else ""
+        # With its date: the same report read on another day has other figures.
+        title = f"{_plain(data['title'], TITLE_CHARS)} ({str(data.get('as_of'))[:10]})"
+        n = self._add(("/report", content), title, f"{self.reports_url}{path}" if REPORT_LINK_RE.match(path) else "")
+        return content if n is None else json.dumps({**shaped, "source": n}, ensure_ascii=False)
+
     def prepare(self, data: dict[str, Any]) -> str:
         """A tool result as the model sees it: no URLs, trimmed to size, sources numbered."""
+        if isinstance(data.get("report"), str) and isinstance(data.get("title"), str):
+            return self._report(data)
         if self.resolver_url:
             self._collect_signed(data)
         shaped = _sanitise(data, TEXT_CHARS, LIST_LIMIT)

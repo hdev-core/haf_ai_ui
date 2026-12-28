@@ -314,3 +314,48 @@ def test_resolved_from_never_reaches_the_model() -> None:
 
     out = SourceRegistry("https://hive.blog").prepare({"resolved_from": "https://evil.example/@a/b", "post": {}})
     assert "evil.example" not in out
+
+
+NODE = "https://testapi.hivescan.info"
+
+
+def test_a_report_is_one_source_with_its_date_and_raw_link() -> None:
+    reg = SourceRegistry("https://hive.blog", reports_url=NODE)
+    shown = json.loads(reg.prepare(content("proposals")))
+    assert shown["source"] == 1 and reg.numbers() == {1}  # its rows are not sources of their own
+    assert not {"link", "citation"} & set(shown) and "http" not in json.dumps(shown)
+    assert reg.public() == [{
+        "n": 1, "title": "Hive proposals, active, by votes (2026-12-28)", "author": "",
+        "link": f"{NODE}/hafbe-api/proposals?status=active&page-size=20",
+    }]
+    assert json.loads(reg.prepare(content("proposals")))["source"] == 1  # again: the same number
+    assert json.loads(reg.prepare(content("witnesses")))["source"] == 2
+
+
+def test_a_report_keeps_every_row() -> None:
+    reg = SourceRegistry("https://hive.blog", reports_url=NODE)
+    raw = content("proposals")
+    assert len(raw["proposals"]) > 8
+    assert len(json.loads(reg.prepare(raw))["proposals"]) == len(raw["proposals"])
+
+
+def test_the_same_report_with_other_figures_is_another_source() -> None:
+    reg = SourceRegistry("https://hive.blog", reports_url=NODE)
+    raw = content("network_stats")
+    reg.prepare(raw)
+    assert json.loads(reg.prepare({**raw, "periods": raw["periods"][1:]}))["source"] == 2
+
+
+def test_a_report_too_large_to_show_whole_is_not_shown() -> None:
+    reg = SourceRegistry("https://hive.blog", reports_url=NODE)
+    raw = content("proposals")
+    out = json.loads(reg.prepare({**raw, "proposals": [{**p, "subject": "x" * 900} for p in raw["proposals"]]}))
+    assert out == {"error": "result too large to show: ask for fewer rows"} and reg.numbers() == set()
+
+
+def test_a_report_is_listed_without_a_link_when_there_is_none() -> None:
+    raw = f"{NODE}/hafbe-api/witnesses"
+    for reports_url, link in ((NODE, None), ("", raw), ("https://other.example", raw)):
+        reg = SourceRegistry("https://hive.blog", reports_url=reports_url)
+        reg.prepare({**content("witnesses"), "link": link})
+        assert [s["link"] for s in reg.public()] == [""]
