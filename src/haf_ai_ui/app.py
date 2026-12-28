@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import html
@@ -12,7 +13,7 @@ import re
 import secrets
 import socket
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import Any
@@ -22,12 +23,12 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .ask import Asker
+from .ask import Asker, Outcome
 from .config import LOCAL_HOSTS, Settings
 from .limits import VisitorLimits, forwarded_address, visitor_address, visitor_key
 
@@ -83,6 +84,13 @@ def _error(status: int, code: str, message: str, retry_after: int | None = None)
         body["error"]["retry_after_s"] = retry_after
         headers["Retry-After"] = str(retry_after)
     return JSONResponse(body, status_code=status, headers=headers)
+
+
+_INTERNAL = "Something went wrong."
+
+
+def _event(data: dict[str, Any]) -> str:
+    return f"data: {json.dumps(data)}\n\n"
 
 
 async def _read_body(request: Request) -> bytes | None:
@@ -154,6 +162,12 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
     # Keys the visitor ids in the log: a plain hash of an address is reversed by trying them all.
     # New each start, so ids are comparable within one run only.
     log_key = secrets.token_bytes(16)
+    # Streamed questions under way: asyncio itself keeps only a weak reference to a task.
+    running: set[asyncio.Task[Any]] = set()
+
+    def result(outcome: Outcome) -> dict[str, Any]:
+        return {"status": outcome.status, "answer": outcome.answer, "sources": outcome.sources,
+                "links_open_on": settings.frontend_name}
 
     async def index(request: Request) -> Response:
         return FileResponse(f"{STATIC_DIR}/index.html", headers={"cache-control": "no-cache"})
@@ -217,27 +231,48 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
             return _error(429, refusal.code, refusal.message, refusal.retry_after_s)
         state["in_flight"] += 1
         started = time.monotonic()
-        try:
-            address = visitor_address(client, real_ips, settings.trusted_proxies)
-            forwarded = forwarded_address(address) if settings.forward_visitor_ip and address is not None else None
-            outcome = await asker.ask(question, max_spend=allowance,
-                                      on_spend=lambda cost: limits.charge(key, cost), visitor=forwarded)
-        except Exception:
-            log.exception("question failed")
-            return _error(500, "internal", "Something went wrong.")
-        finally:
-            state["in_flight"] -= 1
-            limits.release(key)
-        # No address and no question text in the log: a short keyed hash tells visitors apart.
-        visitor = hmac.new(log_key, key.encode(), hashlib.sha256).hexdigest()[:10]
-        log.info("ask visitor=%s status=%s tools=%d cost=%.5f secs=%.1f", visitor, outcome.status,
-                 outcome.tool_calls, outcome.cost_usd, time.monotonic() - started)
-        return JSONResponse({
-            "status": outcome.status,
-            "answer": outcome.answer,
-            "sources": outcome.sources,
-            "links_open_on": settings.frontend_name,
-        }, headers={"cache-control": "no-store"})
+
+        async def run(on_partial: Callable[[Outcome], None] | None = None) -> dict[str, Any] | None:
+            """The result, or None after an unexpected error. Frees the visitor's place either way."""
+            try:
+                address = visitor_address(client, real_ips, settings.trusted_proxies)
+                forwarded = forwarded_address(address) if settings.forward_visitor_ip and address is not None else None
+                outcome = await asker.ask(question, max_spend=allowance, visitor=forwarded, on_partial=on_partial,
+                                          on_spend=lambda cost: limits.charge(key, cost))
+            except Exception:
+                log.exception("question failed")
+                return None
+            finally:
+                state["in_flight"] -= 1
+                limits.release(key)
+            # No address and no question text in the log: a short keyed hash tells visitors apart.
+            visitor = hmac.new(log_key, key.encode(), hashlib.sha256).hexdigest()[:10]
+            log.info("ask visitor=%s status=%s tools=%d cost=%.5f secs=%.1f", visitor, outcome.status,
+                     outcome.tool_calls, outcome.cost_usd, time.monotonic() - started)
+            return result(outcome)
+
+        if "text/event-stream" not in request.headers.get("accept", "").lower():
+            found = await run()
+            if found is None:
+                return _error(500, "internal", _INTERNAL)
+            return JSONResponse(found, headers={"cache-control": "no-store"})
+
+        partials: asyncio.Queue[Outcome | None] = asyncio.Queue()
+        # A task of its own: a visitor who leaves does not cancel it, so the question is charged
+        # what it cost, and the visitor's place is freed even if nobody reads the stream.
+        task = asyncio.create_task(run(partials.put_nowait))
+        running.add(task)
+        task.add_done_callback(running.discard)
+        task.add_done_callback(lambda _: partials.put_nowait(None))
+
+        async def events() -> AsyncIterator[str]:
+            while (partial := await partials.get()) is not None:
+                yield _event({**result(partial), "partial": True})
+            yield _event(task.result() or {"error": {"code": "internal", "message": _INTERNAL}})
+
+        # no-transform and x-accel-buffering: a proxy must not hold the events back.
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"cache-control": "no-store, no-transform", "x-accel-buffering": "no"})
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:

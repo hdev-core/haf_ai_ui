@@ -84,6 +84,27 @@ async function readJson(response) {
   }
 }
 
+// The server's events, one JSON object each, as they arrive.
+async function* readEvents(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const events = buffer.split("\n\n");
+    buffer = events.pop();
+    for (const event of events) yield JSON.parse(event.replace(/^data: /, ""));
+  }
+}
+
+function showResult(data) {
+  const cited = renderSources(data.sources || []);
+  renderAnswer(data.answer, cited);
+  $("result").hidden = false;
+  return cited.size;
+}
+
 function waitText(seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) return "";
   if (seconds < 90) return " Try again in " + Math.ceil(seconds) + " seconds.";
@@ -127,14 +148,27 @@ async function ask(event) {
   button.disabled = true;
   $("result").hidden = true;
   setStatus("Searching Hive…");
+  let answered = false;
   try {
     const r = await fetch("/api/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify({ question }),
     });
-    const data = await readJson(r);
-    if (!r.ok || !data) {
+    let data = null;
+    if (r.ok) {
+      for await (const event of readEvents(r)) {
+        if (event.partial) {
+          if ($("result").hidden) setStatus("Writing the answer…");
+          showResult(event);
+        } else {
+          data = event;
+        }
+      }
+    } else {
+      data = await readJson(r);
+    }
+    if (!data || data.error) {
       const error = data && data.error;
       setStatus(error ? error.message + waitText(error.retry_after_s) : "Something went wrong. Please try again.");
       return;
@@ -143,15 +177,15 @@ async function ask(event) {
       setStatus(data.answer);
       return;
     }
-    const cited = renderSources(data.sources || []);
-    renderAnswer(data.answer, cited);
-    $("result").hidden = false;
-    const n = cited.size;
+    const n = showResult(data);
+    answered = true;
     setStatus("Answer ready, with " + n + (n === 1 ? " source." : " sources."));
     $("answer-heading").focus();
   } catch {
     setStatus("The demo is not reachable right now.");
   } finally {
+    // A half-written answer that was never finished must not stay.
+    if (!answered) $("result").hidden = true;
     button.disabled = false;
   }
 }

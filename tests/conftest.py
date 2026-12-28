@@ -91,11 +91,17 @@ class ScriptedModel:
     seen: list[list[dict[str, Any]]] = field(default_factory=list)
     systems: list[str] = field(default_factory=list)
 
-    async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+    async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]],
+                   on_text: Any = None) -> Turn:
         self.systems.append(system)
         self.seen.append(json.loads(json.dumps(messages, default=str)))
         step = self.script.pop(0)
-        return step(messages) if callable(step) else step
+        turn = step(messages) if callable(step) else step
+        if on_text is not None and turn.texts:
+            text = "\n".join(turn.texts)
+            for end in range(1, len(text) + 1):  # a character at a time: every place it could be cut
+                on_text([text[:end]])
+        return turn
 
 
 def make_asker(model: Any, hafai: FakeHafAi | None = None, *, cap: float = 3.0, ledger: SpendLedger | None = None,

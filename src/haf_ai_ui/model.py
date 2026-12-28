@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -56,12 +57,18 @@ class Turn:
     usage: list[tuple[Usage, str]]
 
 
+OnText = Callable[[list[str]], None]
+
+
 class ModelClient(Protocol):
     kind: str
     model_id: str
     uses_fallbacks: bool
 
-    async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn: ...
+    async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]],
+                   on_text: OnText | None = None) -> Turn:
+        """on_text(texts): the text blocks written so far, each time they grow."""
+        ...
 
 
 def load_api_key(path: str) -> str:
@@ -117,7 +124,8 @@ class AnthropicModel:
     def __repr__(self) -> str:
         return f"AnthropicModel({self.model_id!r})"
 
-    async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+    async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]],
+                   on_text: OnText | None = None) -> Turn:
         kwargs: dict[str, Any] = {
             "model": self.model_id,
             "max_tokens": self._max_tokens,
@@ -132,21 +140,43 @@ class AnthropicModel:
             kwargs["betas"] = [FALLBACK_BETA]
             kwargs["fallbacks"] = "default"
         try:
-            response = await self._client.beta.messages.create(**kwargs)
+            async with self._client.beta.messages.stream(**kwargs) as stream:
+                async for event in stream:
+                    if on_text is not None and event.type == "text":
+                        on_text(_texts(stream.current_message_snapshot.content))
+                response = await stream.get_final_message()
         except (anthropic.APIConnectionError, anthropic.APIResponseValidationError) as e:
             # A timeout, a connection lost mid-response, or a 200 that failed to parse: the request
             # may have run and been billed. (APITimeoutError is an APIConnectionError.)
             raise ModelError(type(e).__name__, maybe_billed=True) from None
         except anthropic.APIError as e:
             status = getattr(e, "status_code", None)
-            raise ModelError(f"{type(e).__name__}{f' {status}' if status else ''}") from None
+            # Status 200: an error event in a stream that had started, so tokens may be billed.
+            kind = f"{type(e).__name__}{f' {status}' if status else ''}"
+            raise ModelError(kind, maybe_billed=status == 200) from None
+        if response.stop_reason is None:
+            # Closed before the end, where the final usage arrives: what it cost is unknown.
+            raise ModelError("the stream ended early", maybe_billed=True)
+        content = _without_declined(list(response.content))
         return Turn(
-            content=list(response.content),
-            texts=[b.text for b in response.content if b.type == "text"],
-            tool_uses=[ToolUse(b.id, b.name, b.input) for b in response.content if b.type == "tool_use"],
-            stop_reason=response.stop_reason or "",
+            content=content,
+            texts=_texts(content),
+            tool_uses=[ToolUse(b.id, b.name, b.input) for b in content if b.type == "tool_use"],
+            stop_reason=response.stop_reason,
             usage=_usage_parts(response.usage, self.model_id),
         )
+
+
+def _texts(content: list[Any]) -> list[str]:
+    return [b.text for b in content if b.type == "text"]
+
+
+def _without_declined(content: list[Any]) -> list[Any]:
+    """When a model declines part-way through a stream, its partial output stays before the
+    "fallback" block and the fallback model continues its text. Only that text counts: a declined
+    tool call must not run, and the API rejects declined thinking when it is sent back."""
+    last = max((i for i, b in enumerate(content) if b.type == "fallback"), default=0)
+    return [b for b in content[:last] if b.type in ("text", "fallback")] + content[last:]
 
 
 def _usage(u: Any) -> Usage:
@@ -178,7 +208,8 @@ class FakeModel:
     model_id: str = "fake"
     uses_fallbacks: bool = False
 
-    async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Turn:
+    async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]],
+                   on_text: OnText | None = None) -> Turn:
         chars = len(system) + len(json.dumps(tools)) + len(json.dumps(messages, default=str))
         usage = [(Usage(input_tokens=chars // 4, output_tokens=60), "fake")]
         question = messages[0]["content"]

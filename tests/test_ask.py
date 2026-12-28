@@ -10,7 +10,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import FRONTEND, FakeHafAi, ScriptedModel, fixture, make_asker, text_turn, tool_turn
 
-from haf_ai_ui.ask import EXPOSED_TOOLS, MESSAGES, SYSTEM_PROMPT, TOOL_DESCRIPTIONS, clamp_arguments, tools_for_model
+from haf_ai_ui.ask import (
+    EXPOSED_TOOLS,
+    MESSAGES,
+    SYSTEM_PROMPT,
+    TOOL_DESCRIPTIONS,
+    Outcome,
+    clamp_arguments,
+    tools_for_model,
+)
 from haf_ai_ui.model import FakeModel, ModelError
 from haf_ai_ui.pricing import Usage
 from haf_ai_ui.sources import URL_FIELDS
@@ -403,3 +411,39 @@ def test_tool_descriptions_are_ours_and_name_no_front_end() -> None:
 def test_system_prompt_forbids_recommending_apps() -> None:
     assert "Do not recommend, rank or compare Hive front ends, wallets, apps or services" in SYSTEM_PROMPT
     assert "Do not write URLs" in SYSTEM_PROMPT
+
+
+async def previews(hafai: FakeHafAi, text: str, stop: str = "end_turn") -> tuple[list[Outcome], Outcome]:
+    partials: list[Outcome] = []
+    model = ScriptedModel([tool_turn(SEARCH), text_turn(text, stop=stop)])
+    final = await make_asker(model, hafai).ask("q?", on_partial=partials.append)
+    return partials, final
+
+
+async def test_the_answer_so_far_is_shown_by_the_sentence(hafai: FakeHafAi) -> None:
+    partials, final = await previews(hafai, "First, no source. RCs regenerate [2]. Votes use mana [1].\nThe end")
+    # Nothing before the first valid citation; the last piece comes with the final answer.
+    assert [p.answer for p in partials] == [
+        "First, no source. RCs regenerate [2].", "First, no source. RCs regenerate [2]. Votes use mana [1]."]
+    assert [[s["n"] for s in p.sources] for p in partials] == [[2], [2, 1]]
+    assert final.answer == partials[-1].answer + "\nThe end"
+
+
+async def test_a_half_written_answer_never_shows_an_address(hafai: FakeHafAi) -> None:
+    # The model double reports every length, so each place the text could be cut is tried.
+    text = ("Mana [1]. See https://evil.example/a.b?c=1 now. Or evil[.]com/x. [Read. This](https://evil.example/y) "
+            "[2]. **Bold www.evil.example.** Then youtu.be/x! End [1].\n")
+    partials, _final = await previews(hafai, text)
+    assert len(partials) >= 5
+    assert not [p.answer for p in partials if re.search(r"evil|https?:|www|youtu", p.answer)]
+
+
+@pytest.mark.parametrize("text", ["RCs are great. They are. ", "Invented [9]. Really. "])
+async def test_uncited_text_is_never_previewed(hafai: FakeHafAi, text: str) -> None:
+    partials, final = await previews(hafai, text)
+    assert partials == [] and final.status == "no_answer"
+
+
+async def test_a_previewed_answer_can_still_fail(hafai: FakeHafAi) -> None:
+    partials, final = await previews(hafai, "RCs regenerate [2]. More ", stop="refusal")
+    assert len(partials) == 1 and final.status == "refused" and final.sources == []
