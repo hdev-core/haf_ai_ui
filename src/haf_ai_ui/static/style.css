@@ -84,7 +84,7 @@ button:disabled { opacity: 0.6; cursor: progress; }
 #answer p { margin: 0 0 0.8rem; white-space: normal; }
 a { color: var(--accent); }
 a.cite { text-decoration: none; font-size: 0.85em; vertical-align: super; padding: 0 1px; }
-#sources li { margin-bottom: 0.4rem; scroll-margin-top: 1rem; }
+#sources li, #found-list li { margin-bottom: 0.4rem; scroll-margin-top: 1rem; }
 #answer-heading:focus { outline: none; }
 #sources li:target { background: var(--panel); border-radius: 4px; }
 

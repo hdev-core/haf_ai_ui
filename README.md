@@ -153,7 +153,7 @@ Compose also reads `HAF_AI_UI_PORT` (published loopback port, default 8080) and
 | `GET /` | The page |
 | `GET /connect` | How to add HAF AI to your own Claude as a connector (no model, no cost here) |
 | `GET /api/config` | Front end, model kind, limits, whether today's budget has room |
-| `POST /api/ask` | `{"question": "..."}`; the Origin header must match the Host. This keeps other web sites' pages from using it; a script can still send both headers, so the per-visitor limits and the daily cap are what bound such use |
+| `POST /api/ask` | `{"question": "..."}`; the Origin header must match the Host. This keeps other web sites' pages from using it; a script can still send both headers, so the per-visitor limits and the daily cap are what bound such use. With `Accept: text/event-stream` (the page sends it) the reply is `data:` events: `{"found": [...]}` with every source found so far, after each round of searches that found more, then the same JSON object other callers get, or an `error`. A proxy in front must not buffer them |
 | `GET /health`, `GET /version` | Liveness and the git hash, as in the HAF apps |
 
 ## Development

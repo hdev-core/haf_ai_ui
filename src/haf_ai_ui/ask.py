@@ -136,6 +136,8 @@ MESSAGES = {
     "incomplete": "The demo could not finish this answer within its limits. Try a narrower question.",
 }
 
+Found = list[dict[str, Any]]  # sources as the page gets them (Source.public)
+
 
 @dataclass
 class Outcome:
@@ -226,12 +228,14 @@ class Asker:
         return self.ledger.remaining() >= self.first_call_bound()
 
     async def ask(self, question: str, max_spend: float | None = None,
-                  on_spend: Callable[[float], None] | None = None, visitor: str | None = None) -> Outcome:
+                  on_spend: Callable[[float], None] | None = None, visitor: str | None = None,
+                  on_found: Callable[[Found], None] | None = None) -> Outcome:
         """Answer one question, spending at most max_spend (and never past the daily cap).
 
         on_spend(amount) is called for every amount settled against the ledger, as it is settled:
         a question that fails or is cancelled half-way is still charged for what it spent.
-        visitor: the visitor's address, passed on with each HAF AI tool call (None: not sent)."""
+        visitor: the visitor's address, passed on with each HAF AI tool call (None: not sent).
+        on_found(sources): every source found so far, after each round of tool calls that found more."""
         def charge(amount: float) -> None:
             if on_spend is not None:
                 on_spend(amount)
@@ -246,6 +250,7 @@ class Asker:
         system = system_prompt()  # once: a question asked over midnight keeps one prompt
         spent = 0.0
         tool_calls = 0
+        found = 0
         for round_no in range(self.max_rounds):
             bound = self.call_bound(tools, messages)
             if max_spend is not None and spent + bound > max_spend:
@@ -291,6 +296,10 @@ class Asker:
                 results.append({"type": "tool_result", "tool_use_id": use.id, "content": content,
                                 **({"is_error": True} if is_error else {})})
             messages.append({"role": "user", "content": results})
+            sources = registry.public()
+            if on_found is not None and len(sources) > found:
+                found = len(sources)
+                on_found(sources)
         return Outcome.fail("incomplete", spent, tool_calls)
 
     async def _run_tool(

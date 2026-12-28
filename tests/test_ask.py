@@ -115,6 +115,26 @@ async def test_signed_links_from_haf_ai_reach_the_page(hafai: FakeHafAi) -> None
     assert hafai.agents and all(a and a.startswith("haf-ai-ui ") for a in hafai.agents)
 
 
+async def test_the_sources_found_so_far_are_reported_after_each_round(hafai: FakeHafAi) -> None:
+    reported: list[list[int]] = []
+    model = ScriptedModel([
+        tool_turn(("get_posts", {"ids": ["a/b"]})),  # an error: nothing found yet
+        tool_turn(SEARCH),
+        tool_turn(SEARCH),  # the same posts again
+        text_turn("RCs regenerate [2]."),
+    ])
+    hafai.override["get_posts"] = {"content": [], "isError": True, "structuredContent": {"error": {"code": "busy"}}}
+
+    def on_found(sources: list[dict[str, object]]) -> None:
+        assert all(str(s["link"]).startswith(FRONTEND + "/@") for s in sources)
+        reported.append([s["n"] for s in sources])  # type: ignore[misc]
+        assert len(model.seen) == 2  # before the model is asked to go on
+
+    outcome = await make_asker(model, hafai).ask("q?", on_found=on_found)
+    assert reported == [[1, 2, 3, 4]]
+    assert [s["n"] for s in outcome.sources] == [2]  # the answer still lists only what it cites
+
+
 async def test_refusal(hafai: FakeHafAi) -> None:
     model = ScriptedModel([tool_turn(SEARCH), text_turn("", stop="refusal")])
     outcome = await make_asker(model, hafai).ask("q?")

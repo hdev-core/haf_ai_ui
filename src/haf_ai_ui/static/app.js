@@ -35,7 +35,7 @@ function renderAnswer(text, cited) {
         const n = Number(m[1]);
         if (cited.has(n)) {
           const a = document.createElement("a");
-          a.href = "#source-" + n;
+          a.href = "#sources-" + n;
           a.className = "cite";
           a.textContent = "[" + n + "]";
           p.appendChild(a);
@@ -48,8 +48,9 @@ function renderAnswer(text, cited) {
   }
 }
 
-function renderSources(sources) {
-  const list = $("sources");
+// Fills the list with this id, and returns the numbers shown.
+function renderSources(sources, listId) {
+  const list = $(listId);
   list.replaceChildren();
   const cited = new Set();
   for (const s of sources) {
@@ -57,7 +58,7 @@ function renderSources(sources) {
     if (!href || !Number.isInteger(s.n)) continue;
     cited.add(s.n);
     const li = document.createElement("li");
-    li.id = "source-" + s.n;
+    li.id = listId + "-" + s.n;
     li.value = s.n;
     const a = document.createElement("a");
     a.href = href;
@@ -82,6 +83,28 @@ async function readJson(response) {
   } catch {
     return null; // a proxy error page, not this server's JSON
   }
+}
+
+// The server's events, one JSON object each, as they arrive.
+async function* readEvents(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const events = buffer.split("\n\n");
+    buffer = events.pop();
+    for (const event of events) yield JSON.parse(event.replace(/^data: /, ""));
+  }
+}
+
+// While the answer is written: what the searches have found, cited or not.
+function showFound(found) {
+  const n = renderSources(found, "found-list").size;
+  if (!n) return;
+  setStatus("Found " + n + (n === 1 ? " source." : " sources.") + " Working on the answer…");
+  $("found").hidden = false;
 }
 
 function waitText(seconds) {
@@ -130,11 +153,19 @@ async function ask(event) {
   try {
     const r = await fetch("/api/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify({ question }),
     });
-    const data = await readJson(r);
-    if (!r.ok || !data) {
+    let data = null;
+    if (r.ok) {
+      for await (const event of readEvents(r)) {
+        if (event.found) showFound(event.found);
+        else data = event;
+      }
+    } else {
+      data = await readJson(r);
+    }
+    if (!data || data.error) {
       const error = data && data.error;
       setStatus(error ? error.message + waitText(error.retry_after_s) : "Something went wrong. Please try again.");
       return;
@@ -143,7 +174,7 @@ async function ask(event) {
       setStatus(data.answer);
       return;
     }
-    const cited = renderSources(data.sources || []);
+    const cited = renderSources(data.sources || [], "sources");
     renderAnswer(data.answer, cited);
     $("result").hidden = false;
     const n = cited.size;
@@ -152,6 +183,7 @@ async function ask(event) {
   } catch {
     setStatus("The demo is not reachable right now.");
   } finally {
+    $("found").hidden = true;
     button.disabled = false;
   }
 }

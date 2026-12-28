@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import re
@@ -10,6 +11,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from conftest import FakeHafAi, ScriptedModel, make_asker, text_turn, tool_turn
 from starlette.testclient import TestClient
@@ -24,6 +26,7 @@ STATIC = Path(__file__).resolve().parent.parent / "src" / "haf_ai_ui" / "static"
 HOST = "testserver"
 ORIGIN = {"Origin": f"http://{HOST}"}
 PEER = "203.0.113.9"
+SEARCH = ("search_posts", {"query": "resource credits", "limit": 4})
 
 
 def client(model: Any = None, *, settings: Settings | None = None, cap: float = 3.0,
@@ -153,9 +156,28 @@ console.log(JSON.stringify(out));
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_citation_leads_to_its_source_in_the_answers_list() -> None:
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    functions = re.findall(r"^function render(?:Answer|Sources)\(.*?\n\}", script, re.S | re.M)
+    assert len(functions) == 2
+    probe = """
+class El { constructor() { this.kids = []; }
+  replaceChildren() { this.kids = []; } appendChild(e) { this.kids.push(e); } }
+const els = {}, $ = (id) => els[id] ??= new El(), safeLink = (h) => h;
+const document = {createElement: () => new El(), createTextNode: () => new El()};
+""" + "\n".join(functions) + """
+renderAnswer("RCs regenerate [2].", renderSources([{n: 2, title: "A post", link: "x"}], "sources"));
+console.log(JSON.stringify([$("answer").kids[0].kids.map((k) => k.href).filter(Boolean), $("sources").kids[0].id]));
+"""
+    done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
+    [href], source_id = json.loads(done.stdout)
+    assert href == f"#{source_id}"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_the_page_names_an_author_only_where_there_is_one() -> None:
     script = (STATIC / "app.js").read_text(encoding="utf-8")
-    render = re.search(r"function renderSources\(sources\) \{.*?\n\}", script, re.S)
+    render = re.search(r"function renderSources\(sources, listId\) \{.*?\n\}", script, re.S)
     assert render
     probe = """
 class El { constructor() { this.kids = []; this.textContent = ""; }
@@ -163,11 +185,12 @@ class El { constructor() { this.kids = []; this.textContent = ""; }
 const list = new El(), document = {createElement: () => new El()}, $ = () => list, safeLink = (h) => h;
 """ + render.group(0) + """
 renderSources([{n: 1, title: "A post", author: "alice", link: "x"},
-               {n: 2, title: "Profile of @bob", author: "", link: "y"}]);
-console.log(JSON.stringify(list.kids.map((li) => li.kids.map((k) => k.textContent))));
+               {n: 2, title: "Profile of @bob", author: "", link: "y"}], "found-list");
+console.log(JSON.stringify(list.kids.map((li) => [li.id, ...li.kids.map((k) => k.textContent)])));
 """
     done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
-    assert json.loads(done.stdout) == [["A post", " by @alice"], ["Profile of @bob"]]
+    assert json.loads(done.stdout) == [
+        ["found-list-1", "A post", " by @alice"], ["found-list-2", "Profile of @bob"]]
 
 
 def test_config_names_the_resolver_the_page_may_link_to() -> None:
@@ -239,10 +262,6 @@ def test_get_on_ask_is_not_allowed() -> None:
 
 
 async def test_busy_when_concurrency_is_full() -> None:
-    import asyncio
-
-    import httpx
-
     release = asyncio.Event()
     entered = asyncio.Event()
 
@@ -252,7 +271,8 @@ async def test_busy_when_concurrency_is_full() -> None:
         return text_turn("none")
 
     class Held(ScriptedModel):
-        async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> Any:
+        async def turn(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]],
+                       on_text: Any = None) -> Any:
             return await held(messages)
 
     asker = make_asker(Held([]), FakeHafAi())
@@ -422,3 +442,110 @@ def test_the_logged_visitor_id_is_keyed(caplog: pytest.LogCaptureFixture) -> Non
         assert ask(client()).status_code == 200
     line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("ask visitor="))
     assert hashlib.sha256(PEER.encode()).hexdigest()[:10] not in line
+
+
+STREAM = {**ORIGIN, "accept": "text/event-stream"}
+
+
+def stream_events(text: str) -> list[dict[str, Any]]:
+    assert text.endswith("\n\n")
+    return [json.loads(part.removeprefix("data: ")) for part in text.split("\n\n")[:-1]]
+
+
+def test_the_page_gets_the_sources_found_before_the_answer() -> None:
+    script = [tool_turn(SEARCH), text_turn("RCs regenerate [2]. Votes use mana [1].")]
+    r = ask(client(ScriptedModel(list(script))), headers=STREAM)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    assert r.headers["cache-control"] == "no-store, no-transform" and r.headers["x-accel-buffering"] == "no"
+    assert "content-security-policy" in r.headers
+    first, final = stream_events(r.text)
+    assert list(first) == ["found"] and [s["n"] for s in first["found"]] == [1, 2, 3, 4]
+    assert final["sources"][0] == first["found"][1]
+    # The last event is what a caller that does not stream gets.
+    assert final == ask(client(ScriptedModel(list(script)))).json() and final["status"] == "ok"
+
+
+def test_a_refused_question_is_plain_json_for_the_page_too() -> None:
+    r = ask(client(), "?", headers=STREAM)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_question"
+
+
+def test_an_unexpected_error_ends_the_stream_and_releases_the_visitor() -> None:
+    def boom(messages: object) -> object:
+        raise RuntimeError("secret detail")
+
+    c = client(ScriptedModel([boom, boom]))
+    for _ in range(2):
+        r = ask(c, headers=STREAM)
+        assert [e["error"]["code"] for e in stream_events(r.text)] == ["internal"] and "secret" not in r.text
+
+
+async def test_a_visitor_who_leaves_is_released_and_charged_what_it_cost() -> None:
+    release = asyncio.Event()
+
+    class Slow(ScriptedModel):
+        async def turn(self, *args: Any, **kwargs: Any) -> Any:
+            await release.wait()
+            return text_turn("none", model="claude-opus-5-5")
+
+    asker = make_asker(Slow([]), FakeHafAi())
+    charged: asyncio.Queue[float] = asyncio.Queue()
+    limits = VisitorLimits(5, 20)
+    limits.charge = lambda key, cost: charged.put_nowait(cost)  # type: ignore[method-assign]
+    app = create_app(Settings(max_concurrent=1), asker, limits=limits)
+    body = json.dumps({"question": "one?"}).encode()
+    headers = {**STREAM, "host": HOST, "content-type": "application/json"}
+    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1",
+             "method": "POST", "path": "/api/ask", "raw_path": b"/api/ask", "query_string": b"", "scheme": "http",
+             "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+             "client": ("198.51.100.1", 1), "server": (HOST, 80)}
+    inbox = [{"type": "http.request", "body": body, "more_body": False}, {"type": "http.disconnect"}]
+
+    async def receive() -> dict[str, Any]:
+        return inbox.pop(0)
+
+    async def send(message: Any) -> None:
+        pass
+
+    await asyncio.wait_for(app(scope, receive, send), 5)
+    assert charged.empty()  # still being answered
+    release.set()
+    assert await asyncio.wait_for(charged.get(), 5) == pytest.approx(1000 * 4e-6 + 100 * 20e-6)
+    await asyncio.sleep(0)
+    transport = httpx.ASGITransport(app=app, client=("198.51.100.1", 1))
+    async with httpx.AsyncClient(transport=transport, base_url=f"http://{HOST}") as ac:
+        assert (await ac.post("/api/ask", json={"question": "two?"}, headers=ORIGIN)).status_code == 200
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize(("ending", "status", "hidden"), [
+    ('{"status": "ok", "answer": "A [1]. B é.", "sources": [1]}', "Answer ready, with 1 source.", False),
+    ('{"status": "refused", "answer": "Declined."}', "Declined.", True),
+    ('{"error": {"code": "internal", "message": "Went wrong."}}', "Went wrong.", True),
+    ("", "Something went wrong. Please try again.", True),  # cut off
+])
+def test_the_page_lists_what_was_found_until_the_end(ending: str, status: str, hidden: bool) -> None:
+    script = (STATIC / "app.js").read_text(encoding="utf-8").split('document.addEventListener("DOMContentLoaded"')[0]
+    probe = """
+const els = {}, log = [];
+globalThis.document = {getElementById: (id) => els[id] ??= { hidden: id === "result", value: "a question", focus() {}}};
+""" + script + """
+const state = () => [$("status").textContent, $("found").hidden, $("result").hidden];
+renderSources = (s, list) => { queueMicrotask(() => log.push([list, s.length, ...state()])); return new Set(s); };
+renderAnswer = (text) => log.push([text]);
+$("found").hidden = true;
+const bytes = new TextEncoder().encode('data: {"found": [1, 2]}\\n\\n' +
+  (ENDING ? "data: " + ENDING + "\\n\\n" : ""));
+globalThis.fetch = async () => new Response(new ReadableStream({start(c) {
+  for (const b of bytes) c.enqueue(new Uint8Array([b]));  // split inside characters and events
+  c.close();
+}}));
+ask({preventDefault() {}}).then(() => console.log(JSON.stringify(
+  [log, ...state(), $("ask-button").disabled])));
+"""
+    probe = f"const ENDING = {json.dumps(ending)};" + probe.replace('"use strict";', "")
+    done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, encoding="utf-8", check=True)
+    log, said, found_hidden, is_hidden, disabled = json.loads(done.stdout)
+    assert log[0] == ["found-list", 2, "Found 2 sources. Working on the answer…", False, True]
+    assert (["A [1]. B é."] in log) is not hidden
+    assert (said, found_hidden, is_hidden, disabled) == (status, True, hidden, False)
