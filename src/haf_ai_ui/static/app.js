@@ -35,7 +35,7 @@ function renderAnswer(text, cited) {
         const n = Number(m[1]);
         if (cited.has(n)) {
           const a = document.createElement("a");
-          a.href = "#source-" + n;
+          a.href = "#sources-" + n;
           a.className = "cite";
           a.textContent = "[" + n + "]";
           p.appendChild(a);
@@ -48,8 +48,9 @@ function renderAnswer(text, cited) {
   }
 }
 
-function renderSources(sources) {
-  const list = $("sources");
+// Fills the list with this id, and returns the numbers shown.
+function renderSources(sources, listId) {
+  const list = $(listId);
   list.replaceChildren();
   const cited = new Set();
   for (const s of sources) {
@@ -57,7 +58,7 @@ function renderSources(sources) {
     if (!href || !Number.isInteger(s.n)) continue;
     cited.add(s.n);
     const li = document.createElement("li");
-    li.id = "source-" + s.n;
+    li.id = listId + "-" + s.n;
     li.value = s.n;
     const a = document.createElement("a");
     a.href = href;
@@ -98,11 +99,12 @@ async function* readEvents(response) {
   }
 }
 
-function showResult(data) {
-  const cited = renderSources(data.sources || []);
-  renderAnswer(data.answer, cited);
-  $("result").hidden = false;
-  return cited.size;
+// While the answer is written: what the searches have found, cited or not.
+function showFound(found) {
+  const n = renderSources(found, "found-list").size;
+  if (!n) return;
+  setStatus("Found " + n + (n === 1 ? " source." : " sources.") + " Working on the answer…");
+  $("found").hidden = false;
 }
 
 function waitText(seconds) {
@@ -148,7 +150,6 @@ async function ask(event) {
   button.disabled = true;
   $("result").hidden = true;
   setStatus("Searching Hive…");
-  let answered = false;
   try {
     const r = await fetch("/api/ask", {
       method: "POST",
@@ -158,12 +159,8 @@ async function ask(event) {
     let data = null;
     if (r.ok) {
       for await (const event of readEvents(r)) {
-        if (event.partial) {
-          if ($("result").hidden) setStatus("Writing the answer…");
-          showResult(event);
-        } else {
-          data = event;
-        }
+        if (event.found) showFound(event.found);
+        else data = event;
       }
     } else {
       data = await readJson(r);
@@ -177,15 +174,16 @@ async function ask(event) {
       setStatus(data.answer);
       return;
     }
-    const n = showResult(data);
-    answered = true;
+    const cited = renderSources(data.sources || [], "sources");
+    renderAnswer(data.answer, cited);
+    $("result").hidden = false;
+    const n = cited.size;
     setStatus("Answer ready, with " + n + (n === 1 ? " source." : " sources."));
     $("answer-heading").focus();
   } catch {
     setStatus("The demo is not reachable right now.");
   } finally {
-    // A half-written answer that was never finished must not stay.
-    if (!answered) $("result").hidden = true;
+    $("found").hidden = true;
     button.disabled = false;
   }
 }

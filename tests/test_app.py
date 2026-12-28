@@ -156,9 +156,28 @@ console.log(JSON.stringify(out));
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_citation_leads_to_its_source_in_the_answers_list() -> None:
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    functions = re.findall(r"^function render(?:Answer|Sources)\(.*?\n\}", script, re.S | re.M)
+    assert len(functions) == 2
+    probe = """
+class El { constructor() { this.kids = []; }
+  replaceChildren() { this.kids = []; } appendChild(e) { this.kids.push(e); } }
+const els = {}, $ = (id) => els[id] ??= new El(), safeLink = (h) => h;
+const document = {createElement: () => new El(), createTextNode: () => new El()};
+""" + "\n".join(functions) + """
+renderAnswer("RCs regenerate [2].", renderSources([{n: 2, title: "A post", link: "x"}], "sources"));
+console.log(JSON.stringify([$("answer").kids[0].kids.map((k) => k.href).filter(Boolean), $("sources").kids[0].id]));
+"""
+    done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
+    [href], source_id = json.loads(done.stdout)
+    assert href == f"#{source_id}"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_the_page_names_an_author_only_where_there_is_one() -> None:
     script = (STATIC / "app.js").read_text(encoding="utf-8")
-    render = re.search(r"function renderSources\(sources\) \{.*?\n\}", script, re.S)
+    render = re.search(r"function renderSources\(sources, listId\) \{.*?\n\}", script, re.S)
     assert render
     probe = """
 class El { constructor() { this.kids = []; this.textContent = ""; }
@@ -166,11 +185,12 @@ class El { constructor() { this.kids = []; this.textContent = ""; }
 const list = new El(), document = {createElement: () => new El()}, $ = () => list, safeLink = (h) => h;
 """ + render.group(0) + """
 renderSources([{n: 1, title: "A post", author: "alice", link: "x"},
-               {n: 2, title: "Profile of @bob", author: "", link: "y"}]);
-console.log(JSON.stringify(list.kids.map((li) => li.kids.map((k) => k.textContent))));
+               {n: 2, title: "Profile of @bob", author: "", link: "y"}], "found-list");
+console.log(JSON.stringify(list.kids.map((li) => [li.id, ...li.kids.map((k) => k.textContent)])));
 """
     done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
-    assert json.loads(done.stdout) == [["A post", " by @alice"], ["Profile of @bob"]]
+    assert json.loads(done.stdout) == [
+        ["found-list-1", "A post", " by @alice"], ["found-list-2", "Profile of @bob"]]
 
 
 def test_config_names_the_resolver_the_page_may_link_to() -> None:
@@ -432,14 +452,15 @@ def stream_events(text: str) -> list[dict[str, Any]]:
     return [json.loads(part.removeprefix("data: ")) for part in text.split("\n\n")[:-1]]
 
 
-def test_the_page_gets_the_answer_as_it_is_written() -> None:
+def test_the_page_gets_the_sources_found_before_the_answer() -> None:
     script = [tool_turn(SEARCH), text_turn("RCs regenerate [2]. Votes use mana [1].")]
     r = ask(client(ScriptedModel(list(script))), headers=STREAM)
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
     assert r.headers["cache-control"] == "no-store, no-transform" and r.headers["x-accel-buffering"] == "no"
     assert "content-security-policy" in r.headers
     first, final = stream_events(r.text)
-    assert first.pop("partial") is True and first["answer"] == "RCs regenerate [2]."
+    assert list(first) == ["found"] and [s["n"] for s in first["found"]] == [1, 2, 3, 4]
+    assert final["sources"][0] == first["found"][1]
     # The last event is what a caller that does not stream gets.
     assert final == ask(client(ScriptedModel(list(script)))).json() and final["status"] == "ok"
 
@@ -503,25 +524,28 @@ async def test_a_visitor_who_leaves_is_released_and_charged_what_it_cost() -> No
     ('{"error": {"code": "internal", "message": "Went wrong."}}', "Went wrong.", True),
     ("", "Something went wrong. Please try again.", True),  # cut off
 ])
-def test_the_page_shows_partials_and_drops_them_on_failure(ending: str, status: str, hidden: bool) -> None:
+def test_the_page_lists_what_was_found_until_the_end(ending: str, status: str, hidden: bool) -> None:
     script = (STATIC / "app.js").read_text(encoding="utf-8").split('document.addEventListener("DOMContentLoaded"')[0]
     probe = """
 const els = {}, log = [];
 globalThis.document = {getElementById: (id) => els[id] ??= { hidden: id === "result", value: "a question", focus() {}}};
 """ + script + """
-renderSources = (s) => new Set(s);
-renderAnswer = (text) => log.push([text, $("status").textContent]);
-const bytes = new TextEncoder().encode('data: {"partial": true, "answer": "A [1].", "sources": [1]}\\n\\n' +
+const state = () => [$("status").textContent, $("found").hidden, $("result").hidden];
+renderSources = (s, list) => { queueMicrotask(() => log.push([list, s.length, ...state()])); return new Set(s); };
+renderAnswer = (text) => log.push([text]);
+$("found").hidden = true;
+const bytes = new TextEncoder().encode('data: {"found": [1, 2]}\\n\\n' +
   (ENDING ? "data: " + ENDING + "\\n\\n" : ""));
 globalThis.fetch = async () => new Response(new ReadableStream({start(c) {
   for (const b of bytes) c.enqueue(new Uint8Array([b]));  // split inside characters and events
   c.close();
 }}));
 ask({preventDefault() {}}).then(() => console.log(JSON.stringify(
-  [log, $("status").textContent, $("result").hidden, $("ask-button").disabled])));
+  [log, ...state(), $("ask-button").disabled])));
 """
     probe = f"const ENDING = {json.dumps(ending)};" + probe.replace('"use strict";', "")
     done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, encoding="utf-8", check=True)
-    log, said, is_hidden, disabled = json.loads(done.stdout)
-    assert log[0] == ["A [1].", "Writing the answer…"] and len(log) == (2 if not hidden else 1)
-    assert (said, is_hidden, disabled) == (status, hidden, False)
+    log, said, found_hidden, is_hidden, disabled = json.loads(done.stdout)
+    assert log[0] == ["found-list", 2, "Found 2 sources. Working on the answer…", False, True]
+    assert (["A [1]. B é."] in log) is not hidden
+    assert (said, found_hidden, is_hidden, disabled) == (status, True, hidden, False)

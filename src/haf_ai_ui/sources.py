@@ -99,6 +99,10 @@ class SourceRegistry:
     def numbers(self) -> set[int]:
         return set(self._by_n)
 
+    def public(self) -> list[dict[str, Any]]:
+        """Every source found so far, in the order of its number."""
+        return [s.public() for s in self._by_n.values()]
+
     def get(self, n: int) -> Source | None:
         return self._by_n.get(n)
 

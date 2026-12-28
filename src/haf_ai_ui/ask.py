@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -13,7 +12,7 @@ from typing import Any
 
 from .hafai import HafAiClient, HafAiUnavailable
 from .limits import CallBudget
-from .model import ModelClient, ModelError, OnText
+from .model import ModelClient, ModelError, Turn
 from .pricing import MOST_EXPENSIVE, Price, cost_usd, price_for
 from .sources import LIST_LIMIT, SourceRegistry
 from .spend import SpendLedger
@@ -126,9 +125,6 @@ SEARCH_TOOLS = frozenset({"search_posts", "similar_posts"})
 _ARG_CAPS = {"limit": LIST_LIMIT, "max_replies": LIST_LIMIT, "reply_chars": 600}
 # How long the tool list is kept: a HAF AI upgraded under a running page is noticed after this.
 TOOLS_TTL_S = 600.0
-# Where a half-written answer may be cut to show it: after a sentence or a line. Never inside a
-# word, which could be half of a web address the finished answer would not show.
-_SENTENCE_END = re.compile(r"[.!?\]][\"')*]{0,4}\s|[。！？\n]")
 # Stop reasons that mean the answer is complete.
 _FINISHED = ("end_turn", "stop_sequence")
 
@@ -139,6 +135,8 @@ MESSAGES = {
     "unavailable": "The demo cannot reach its sources right now. Please try again later.",
     "incomplete": "The demo could not finish this answer within its limits. Try a narrower question.",
 }
+
+Found = list[dict[str, Any]]  # sources as the page gets them (Source.public)
 
 
 @dataclass
@@ -231,14 +229,13 @@ class Asker:
 
     async def ask(self, question: str, max_spend: float | None = None,
                   on_spend: Callable[[float], None] | None = None, visitor: str | None = None,
-                  on_partial: Callable[[Outcome], None] | None = None) -> Outcome:
+                  on_found: Callable[[Found], None] | None = None) -> Outcome:
         """Answer one question, spending at most max_spend (and never past the daily cap).
 
         on_spend(amount) is called for every amount settled against the ledger, as it is settled:
         a question that fails or is cancelled half-way is still charged for what it spent.
         visitor: the visitor's address, passed on with each HAF AI tool call (None: not sent).
-        on_partial(outcome): the answer so far, by the sentence, from its first valid citation on.
-        The returned outcome replaces it, and can still be a failure."""
+        on_found(sources): every source found so far, after each round of tool calls that found more."""
         def charge(amount: float) -> None:
             if on_spend is not None:
                 on_spend(amount)
@@ -253,6 +250,7 @@ class Asker:
         system = system_prompt()  # once: a question asked over midnight keeps one prompt
         spent = 0.0
         tool_calls = 0
+        found = 0
         for round_no in range(self.max_rounds):
             bound = self.call_bound(tools, messages)
             if max_spend is not None and spent + bound > max_spend:
@@ -261,8 +259,7 @@ class Asker:
             if reservation is None:
                 return Outcome.fail("budget", spent, tool_calls)
             try:
-                turn = await self.model.turn(system, tools, messages,
-                                             self._previews(registry, on_partial) if on_partial else None)
+                turn = await self.model.turn(system, tools, messages)
             except ModelError as e:
                 if e.maybe_billed:
                     self.ledger.settle(reservation, bound)
@@ -284,7 +281,7 @@ class Asker:
             if turn.stop_reason == "refusal":
                 return Outcome.fail("refused", spent, tool_calls)
             if turn.stop_reason in _FINISHED:
-                return self._answer(turn.texts, registry, spent, tool_calls)
+                return self._answer(turn, registry, spent, tool_calls)
             if turn.stop_reason != "tool_use" or not turn.tool_uses or round_no == self.max_rounds - 1:
                 # max_tokens (a cut-off answer), pause_turn, a full context window, or out of rounds.
                 break
@@ -299,6 +296,10 @@ class Asker:
                 results.append({"type": "tool_result", "tool_use_id": use.id, "content": content,
                                 **({"is_error": True} if is_error else {})})
             messages.append({"role": "user", "content": results})
+            sources = registry.public()
+            if on_found is not None and len(sources) > found:
+                found = len(sources)
+                on_found(sources)
         return Outcome.fail("incomplete", spent, tool_calls)
 
     async def _run_tool(
@@ -322,24 +323,8 @@ class Asker:
             return json.dumps({"error": data.get("error", "error")}, ensure_ascii=False)[:2000], True
         return registry.prepare(data), False
 
-    def _previews(self, registry: SourceRegistry, on_partial: Callable[[Outcome], None]) -> OnText:
-        shown = 0
-
-        def on_text(texts: list[str]) -> None:
-            nonlocal shown
-            text = "\n".join(texts)
-            end = max((m.end() for m in _SENTENCE_END.finditer(text, shown)), default=shown)
-            if end == shown:
-                return
-            shown = end
-            outcome = self._answer([text[:end]], registry, 0.0, 0)
-            if outcome.status == "ok":
-                on_partial(outcome)
-
-        return on_text
-
-    def _answer(self, texts: list[str], registry: SourceRegistry, spent: float, tool_calls: int) -> Outcome:
-        answer, cited = clean_answer("\n".join(texts), registry.numbers())
+    def _answer(self, turn: Turn, registry: SourceRegistry, spent: float, tool_calls: int) -> Outcome:
+        answer, cited = clean_answer("\n".join(turn.texts), registry.numbers())
         if not cited or not answer:
             return Outcome.fail("no_answer", spent, tool_calls)
         sources = [s.public() for n in cited if (s := registry.get(n)) is not None]

@@ -45,8 +45,9 @@ On Windows the compiled mypy wheel can be blocked by Application Control:
 - **The model never sees a URL, and the page shows only server-built links.** `sources.py`
   strips `link`/`citation`/`url` fields and numbers posts, profiles and communities; `text.py` removes any link the model
   writes and drops citations of unknown numbers. An answer with no valid citation is not shown.
-  A half-written answer goes through the same cleaning, cut only after a sentence or a line, and
-  is not shown before its first valid citation.
+  While Claude works, the page lists the sources found so far, never answer text. (The answer is
+  not streamed: tried 2026-12-28, the API sent nothing until the reply was finished whenever the
+  request held a tool result.)
 - **No front end is favoured.** Links use `HAF_AI_UI_FRONTEND_URL`; the system prompt forbids
   recommending or comparing apps. Never name a front end in the prompt, the tool descriptions
   (`ask.TOOL_DESCRIPTIONS`, written here on purpose) or the page.

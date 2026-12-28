@@ -28,7 +28,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .ask import Asker, Outcome
+from .ask import Asker, Found, Outcome
 from .config import LOCAL_HOSTS, Settings
 from .limits import VisitorLimits, forwarded_address, visitor_address, visitor_key
 
@@ -232,12 +232,12 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
         state["in_flight"] += 1
         started = time.monotonic()
 
-        async def run(on_partial: Callable[[Outcome], None] | None = None) -> dict[str, Any] | None:
+        async def run(on_found: Callable[[Found], None] | None = None) -> dict[str, Any] | None:
             """The result, or None after an unexpected error. Frees the visitor's place either way."""
             try:
                 address = visitor_address(client, real_ips, settings.trusted_proxies)
                 forwarded = forwarded_address(address) if settings.forward_visitor_ip and address is not None else None
-                outcome = await asker.ask(question, max_spend=allowance, visitor=forwarded, on_partial=on_partial,
+                outcome = await asker.ask(question, max_spend=allowance, visitor=forwarded, on_found=on_found,
                                           on_spend=lambda cost: limits.charge(key, cost))
             except Exception:
                 log.exception("question failed")
@@ -252,22 +252,22 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
             return result(outcome)
 
         if "text/event-stream" not in request.headers.get("accept", "").lower():
-            found = await run()
-            if found is None:
+            answered = await run()
+            if answered is None:
                 return _error(500, "internal", _INTERNAL)
-            return JSONResponse(found, headers={"cache-control": "no-store"})
+            return JSONResponse(answered, headers={"cache-control": "no-store"})
 
-        partials: asyncio.Queue[Outcome | None] = asyncio.Queue()
+        progress: asyncio.Queue[Found | None] = asyncio.Queue()
         # A task of its own: a visitor who leaves does not cancel it, so the question is charged
         # what it cost, and the visitor's place is freed even if nobody reads the stream.
-        task = asyncio.create_task(run(partials.put_nowait))
+        task = asyncio.create_task(run(progress.put_nowait))
         running.add(task)
         task.add_done_callback(running.discard)
-        task.add_done_callback(lambda _: partials.put_nowait(None))
+        task.add_done_callback(lambda _: progress.put_nowait(None))
 
         async def events() -> AsyncIterator[str]:
-            while (partial := await partials.get()) is not None:
-                yield _event({**result(partial), "partial": True})
+            while (found := await progress.get()) is not None:
+                yield _event({"found": found})
             yield _event(task.result() or {"error": {"code": "internal", "message": _INTERNAL}})
 
         # no-transform and x-accel-buffering: a proxy must not hold the events back.
