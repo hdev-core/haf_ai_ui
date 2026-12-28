@@ -49,6 +49,13 @@ def test_ordinary_text_is_kept(text: str) -> None:
     ("- **evil.com reset (5 Dec):** a joke [1].", "- reset (5 Dec): a joke [1]."),
     ("see **[x]**(https://evil.example/a) now [1]", "see x now [1]"),
     ("2**3 is 8, a * b, 5 ** 2 and *one* [1].", "2**3 is 8, a * b, 5 ** 2 and *one* [1]."),
+    ("5 ** 2** x [1].", "5 ** 2** x [1]."),
+    ("2**3 is 8 and 2**4 is 16 [1].", "2**3 is 8 and 2**4 is 16 [1]."),
+    ("call f(**a) or **/x.py or x **2 [1].", "call f(**a) or **/x.py or x **2 [1]."),
+    ("**\ud558\uc774\ube0c**\ub294 [1].", "\ud558\uc774\ube0c\ub294 [1]."),
+    ("\u3053\u308c\u306f**\u91cd\u8981**\u3067\u3059 [1].", "\u3053\u308c\u306f\u91cd\u8981\u3067\u3059 [1]."),
+    ("***Both*** and **two** [1].", "Both and two [1]."),
+    ("[quote] hi [/quote] there [1].", "hi there [1]."),
 ])
 def test_bold_marks_are_removed(text: str, shown: str) -> None:
     assert clean_answer(text, {1})[0] == shown

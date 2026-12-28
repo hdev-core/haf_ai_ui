@@ -18,8 +18,11 @@ MAX_ANSWER_CHARS = 4000
 # Bounded parts and excluded delimiters keep these linear.
 _MD_LINK = re.compile(r"!?\[([^\[\]\n]{0,300})\]\(([^()\s]{0,2000})(?:\s{1,3}\"[^\"\n]{0,300}\")?\)")
 _CITE = re.compile(r"\[\s{0,3}(\d{1,3}(?:\s{0,3}(?:[,;]|-|–)\s{0,3}\d{1,3}){0,9})\s{0,3}\]")
-# Bold marks, which the page would show as they are; "2**3" is not one.
-_BOLD = re.compile(r"(?<![\w*])\*\*(?=[^\s*])|(?<=[^\s*])\*\*(?![\w*])")
+# Bold text, whose marks the page would show. Only pairs, and none opening right after an ASCII
+# word ("2**3"); languages without spaces do join bold text to what follows it.
+_BOLD = re.compile(r"(?<![A-Za-z0-9_)*])(\*{2,3})(?=[^\s*])([^*\n]{1,300})(?<=\S)\1(?!\*)")
+# HAF AI's marks around quoted text, in case the model copies them.
+_QUOTE_MARK = re.compile(r"\[/?quote\] ?", re.I)
 _CONTROL = re.compile(r"[\u0000-\u0008\u000b-\u001f\u007f-\u009f​-‏ -‮⁠-⁯﻿]")
 _TOKEN = re.compile(r"\S+")
 # Dots written to dodge filters: evil[.]com, evil(.)com, and look-alike dots.
@@ -97,7 +100,8 @@ def clean_answer(text: str, valid: set[int]) -> tuple[str, list[int]]:
     """(answer for the page, cited source numbers in first-cited order)."""
     text = _CONTROL.sub("", text[: MAX_ANSWER_CHARS * 2])
     # Before the addresses go: one inside bold text would take one of its two marks along.
-    text = _BOLD.sub("", text)
+    text = _BOLD.sub(r"\2", text)
+    text = _QUOTE_MARK.sub("", text)
     # A markdown link whose label is a citation keeps the citation: [1](note) -> [1].
     text = _MD_LINK.sub(lambda m: f"[{m.group(1)}]" if m.group(1).strip().isdigit() else m.group(1), text)
     # Detach citations from the word before them, so removing that word cannot take them along.
