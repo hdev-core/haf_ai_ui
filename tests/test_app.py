@@ -212,6 +212,16 @@ def test_security_headers_and_static_page() -> None:
     assert c.get("/version").json() == "abc12345"
 
 
+def test_both_pages_have_an_icon() -> None:
+    c = client()
+    for page in ("/", "/connect"):
+        icons = re.findall(r'<link rel="icon" href="([^"]+)".* type="([^"]+)">', c.get(page).text)
+        assert [kind for _, kind in icons] == ["image/png", "image/svg+xml"]
+        for href, kind in icons:
+            r = c.get(href)
+            assert r.status_code == 200 and r.headers["content-type"] == kind
+
+
 def test_connect_page_shows_the_hafai_address_and_is_linked() -> None:
     c = client(settings=Settings(haf_ai_url="https://node.example/haf-ai-api/mcp"))
     r = c.get("/connect")

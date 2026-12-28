@@ -172,4 +172,4 @@ image, smoke-tests it and publishes `ghcr.io/hdev-core/haf_ai_ui` from `develop`
 
 ## Licence
 
-MIT
+MIT, except the Hive logo (`static/favicon.*`), which is not ours to license.
