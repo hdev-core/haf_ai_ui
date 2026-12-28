@@ -126,13 +126,20 @@ async def test_call_bound_is_an_upper_bound_including_a_dearer_fallback() -> Non
     model = ScriptedModel([], model_id="claude-opus-5-5")
     asker = make_asker(model)
     messages = [{"role": "user", "content": "é" * 1000}]
-    size = len(system_prompt().encode()) + len(b"[]") + len(json.dumps(messages).encode())
+    size = len(system_prompt().encode()) + len(b"[]") + len(json.dumps(messages, ensure_ascii=False).encode())
     single = asker.call_bound([], messages)
     # Every byte at the cache-write price (the dearest input rate), plus max_tokens of output.
     assert single == pytest.approx((size * 5.0 + 2048 * 20.0) / 1e6)
     model.uses_fallbacks = True
     second = (size * MOST_EXPENSIVE.cache_write + 2048 * MOST_EXPENSIVE.output) / 1e6
     assert asker.call_bound([], messages) == pytest.approx(single + second)
+
+
+@pytest.mark.parametrize(("char", "size"), [("a", 1), ("\u0436", 2), ("\u4e2d", 3), ("\U0001f600", 4), ("\ud800", 3)])
+def test_the_bound_counts_the_bytes_a_text_is_sent_as(char: str, size: int) -> None:
+    asker = make_asker(ScriptedModel([], model_id="claude-haiku-5-5"))
+    empty, full = (asker.call_bound([], [{"role": "user", "content": text}]) for text in ("", char * 1000))
+    assert full - empty == pytest.approx(1000 * size * 0.125 / 1e6)
 
 
 def test_ten_minute_window_day_cap_and_one_at_a_time() -> None:

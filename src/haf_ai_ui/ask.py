@@ -212,8 +212,7 @@ class Asker:
         the cache-write rate, the dearest input rate. A refusal fallback can run the call again on
         another model, so that second attempt is priced at the dearest known model.
         """
-        size = len(system_prompt().encode()) + len(json.dumps(tools).encode())
-        size += len(json.dumps(messages, default=_block_json).encode())
+        size = len(system_prompt().encode()) + _json_bytes(tools) + _json_bytes(messages)
         bound = _one_call(size, self.max_tokens, price_for(self.model.model_id))
         if self.model.uses_fallbacks:
             bound += _one_call(size, self.max_tokens, MOST_EXPENSIVE)
@@ -326,6 +325,12 @@ class Asker:
 _BUSY = json.dumps({"error": {"code": "rate_limited", "message": "the demo is busy: answer from the sources "
                                                                  "already retrieved, or say so"}})
 _LIMIT_REACHED = json.dumps({"error": "tool call limit reached: answer from the sources already retrieved"})
+
+
+def _json_bytes(value: Any) -> int:
+    """As UTF-8, the way the SDK sends it: escaped to ASCII, a Cyrillic or Chinese character would
+    count as six bytes instead of two or three."""
+    return len(json.dumps(value, ensure_ascii=False, default=_block_json).encode(errors="surrogatepass"))
 
 
 def _block_json(block: Any) -> Any:
