@@ -34,7 +34,8 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
 - **No app is favoured.** Links open on one front end chosen by whoever runs the instance
   (`HAF_AI_UI_FRONTEND_URL`), and the page says which. The model is told not to recommend, rank
   or compare front ends, wallets, apps or services, and its tool descriptions (written here, not
-  taken from HAF AI) name none.
+  taken from HAF AI) name none. The page's "Explore Hive" section lists front ends, explorers and
+  other sites in alphabetical order; the model never sees it.
 - **The API key stays on the server.** It is read from a file (a Docker secret), never from the
   repo, the environment, the image or the browser. The page talks only to this server. The
   service refuses to start if any `ANTHROPIC_*` variable is set, since the SDK would still read

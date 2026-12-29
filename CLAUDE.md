@@ -52,7 +52,9 @@ On Windows the compiled mypy wheel can be blocked by Application Control:
   done with lists of posts, would leave a total that does not match them. It is one source.
 - **No front end is favoured.** Links use `HAF_AI_UI_FRONTEND_URL`; the system prompt forbids
   recommending or comparing apps. Never name a front end in the prompt, the tool descriptions
-  (`ask.TOOL_DESCRIPTIONS`, written here on purpose) or the page.
+  (`ask.TOOL_DESCRIPTIONS`, written here on purpose) or the page, with one exception: the page's
+  "Explore Hive" section lists front ends, explorers and other sites, each group in alphabetical
+  order, with a neutral word on what each is for and no praise. The model never sees that list.
 - **The key comes only from a file** (`load_api_key`), passed explicitly to the SDK so no
   environment variable or local `ant` profile is picked up. Never log it, return it, or put it
   in an exception message. The service refuses to start with any `ANTHROPIC_*` variable set.

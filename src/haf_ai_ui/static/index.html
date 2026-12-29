@@ -10,13 +10,18 @@
   <script src="/static/app.js" defer></script>
 </head>
 <body>
+  <header class="bar">
+    <h1><img src="/static/favicon.svg" alt="" width="34" height="34">Ask Hive</h1>
+    <nav aria-label="Site">
+      <a id="connect-link" href="/connect" hidden>Use it in Claude</a>
+      <a href="#explore">Explore Hive</a>
+    </nav>
+  </header>
+
   <main>
-    <header>
-      <h1>Ask Hive</h1>
-      <p class="lede">Answers built only from posts, profiles, communities and network reports on the Hive
-        blockchain, with links to the ones they cite.</p>
-      <p class="muted" id="connect-link" hidden>Use Claude? <a href="/connect">Ask Hive in your own Claude chats</a>.</p>
-    </header>
+    <p class="lede">Ask what's happening on Hive.</p>
+    <p class="muted">Answers are built only from posts, profiles, communities and network reports on the Hive
+      blockchain, with links to the ones they cite.</p>
 
     <form id="ask-form" novalidate>
       <label for="question">Your question</label>
@@ -28,28 +33,72 @@
       </div>
     </form>
 
+    <div id="examples" role="group" aria-label="Example questions">
+      <button type="button">What has the community said about HBD savings?</button>
+      <button type="button">Which funding proposals are being paid right now?</button>
+      <button type="button">Which large proxies expired in the last week?</button>
+      <button type="button">How many posts were written on Hive this week?</button>
+    </div>
+
     <p id="mode" class="notice" hidden></p>
     <p id="status" role="status" aria-live="polite"></p>
 
-    <section id="result" hidden aria-labelledby="answer-heading">
+    <section id="result" class="card" hidden aria-labelledby="answer-heading">
       <h2 id="answer-heading" tabindex="-1">Answer</h2>
       <div id="answer"></div>
       <h2>Sources</h2>
-      <ol id="sources"></ol>
+      <ol id="sources" class="sources"></ol>
     </section>
 
-    <section id="found" hidden aria-labelledby="found-heading">
+    <section id="found" class="card" hidden aria-labelledby="found-heading">
       <h2 id="found-heading">Found so far</h2>
-      <ol id="found-list"></ol>
+      <ol id="found-list" class="sources"></ol>
     </section>
-
-    <footer>
-      <p id="links-on" class="muted"></p>
-      <p class="muted" id="limits"></p>
-      <p class="muted">Data from a <a href="https://github.com/hdev-core/haf_ai" rel="noopener noreferrer">HAF AI</a>
-        node. Post, profile and community text is written by Hive users. <a href="https://github.com/hdev-core/haf_ai_ui" rel="noopener noreferrer">Source code</a>.</p>
-      <p class="muted">Ask Hive is built by HDEV and funded through Hive proposal 391.</p>
-    </footer>
   </main>
+
+  <section id="explore" aria-labelledby="explore-heading">
+    <h2 id="explore-heading">Explore Hive</h2>
+    <p class="muted">Other places to read, post and look things up. In alphabetical order, not a ranking or a recommendation.</p>
+    <div class="groups">
+      <div>
+        <h3>Front ends</h3>
+        <ul>
+          <li><a href="https://3speak.tv" target="_blank" rel="noopener noreferrer">3Speak</a> <span>Video</span></li>
+          <li><a href="https://actifit.io" target="_blank" rel="noopener noreferrer">Actifit</a> <span>Fitness</span></li>
+          <li><a href="https://ecency.com" target="_blank" rel="noopener noreferrer">Ecency</a> <span>Blogs and communities</span></li>
+          <li><a href="https://hive.blog" target="_blank" rel="noopener noreferrer">Hive Blog</a> <span>Blogs and communities</span></li>
+          <li><a href="https://inleo.io" target="_blank" rel="noopener noreferrer">InLeo</a> <span>Short posts and blogs</span></li>
+          <li><a href="https://liketu.com" target="_blank" rel="noopener noreferrer">Liketu</a> <span>Photos</span></li>
+          <li><a href="https://peakd.com" target="_blank" rel="noopener noreferrer">PeakD</a> <span>Blogs and communities</span></li>
+          <li><a href="https://www.waivio.com" target="_blank" rel="noopener noreferrer">Waivio</a> <span>Social media</span></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Block explorers and tools</h3>
+        <ul>
+          <li><a href="https://www.hiveblockexplorer.com" target="_blank" rel="noopener noreferrer">Hive Block Explorer</a> <span>Blocks and accounts</span></li>
+          <li><a href="https://hivehub.dev" target="_blank" rel="noopener noreferrer">HiveHub</a> <span>Hub of Hive tools</span></li>
+          <li><a href="https://hivescan.info" target="_blank" rel="noopener noreferrer">HiveScan</a> <span>Blocks and analytics</span></li>
+          <li><a href="https://explore.openhive.network" target="_blank" rel="noopener noreferrer">OpenHive Explorer</a> <span>Blocks and analytics</span></li>
+        </ul>
+      </div>
+      <div>
+        <h3>About and building</h3>
+        <ul>
+          <li><a href="https://developers.hive.io" target="_blank" rel="noopener noreferrer">Developer docs</a> <span>APIs and tutorials</span></li>
+          <li><a href="https://github.com/hdev-core/haf_ai" target="_blank" rel="noopener noreferrer">HAF AI</a> <span>The server behind Ask Hive</span></li>
+          <li><a href="https://hive.io" target="_blank" rel="noopener noreferrer">Hive.io</a> <span>What Hive is</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p id="links-on"></p>
+    <p id="limits"></p>
+    <p>Data from a <a href="https://github.com/hdev-core/haf_ai" rel="noopener noreferrer">HAF AI</a>
+      node. Post, profile and community text is written by Hive users. <a href="https://github.com/hdev-core/haf_ai_ui" rel="noopener noreferrer">Source code</a>.</p>
+    <p>Ask Hive is built by HDEV and funded through Hive proposal 391.</p>
+  </footer>
 </body>
 </html>
