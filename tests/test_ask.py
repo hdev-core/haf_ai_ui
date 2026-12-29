@@ -294,6 +294,17 @@ async def test_a_question_about_the_chain_is_answered_from_a_report(hafai: FakeH
     assert outcome.sources[0]["link"] == "https://testapi.hivescan.info/hafbe-api/proposals?status=active&page-size=20"
 
 
+async def test_an_expired_proxy_is_found_in_a_report(hafai: FakeHafAi) -> None:
+    model = ScriptedModel([tool_turn(("expired_votes", {"proxies_only": True, "limit": 50})),
+                           text_turn("The largest was loch's, with 521 HP [1].")])
+    asker = make_asker(model, hafai)
+    asker.reports_url = "https://testapi.hivescan.info"
+    outcome = await asker.ask("who was the last large expired proxy in the last week ?")
+    assert hafai.calls == [("expired_votes", {"proxies_only": True, "limit": 20})]
+    assert outcome.status == "ok" and outcome.sources[0]["title"].startswith("Hive governance proxies that expired")
+    assert outcome.sources[0]["link"].startswith("https://testapi.hivescan.info/hafbe-api/block-search?")
+
+
 def test_the_report_descriptions_name_every_choice_haf_ai_offers() -> None:
     schemas = {t["name"]: t["inputSchema"]["properties"] for t in fixture("tools_list")["result"]["tools"]}
     for tool, argument in (("proposals", "status"), ("network_stats", "report"), ("network_stats", "granularity")):
@@ -360,7 +371,7 @@ async def test_a_tool_added_to_a_running_haf_ai_is_noticed(hafai: FakeHafAi, mon
 
 
 def test_a_haf_ai_without_reports_still_works() -> None:
-    reports = {"witnesses", "proposals", "network_stats"}
+    reports = {"witnesses", "proposals", "network_stats", "expired_votes"}
     old = [t for t in fixture("tools_list")["result"]["tools"] if t["name"] not in reports]
     assert [t["name"] for t in tools_for_model(old)] == [n for n in EXPOSED_TOOLS if n not in reports]
 
