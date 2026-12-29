@@ -367,15 +367,15 @@ def test_deeply_nested_json_is_a_400() -> None:
 def test_a_visitor_cannot_spend_more_than_their_share() -> None:
     from haf_ai_ui.pricing import Usage
 
-    usage = Usage(0, 15_000)  # $0.30 per call at opus output prices
+    usage = Usage(0, 16_000)  # $0.32 per call at opus output prices
     script = [tool_turn(("search_posts", {"query": "x"}), usage=usage, model="claude-opus-5-5"),
               text_turn("A [1].", usage=usage, model="claude-opus-5-5")] * 3
     limits = VisitorLimits(per_window=10, per_day=20)
     c = client(ScriptedModel(script, model_id="claude-opus-5-5"), cap=3.0, limits=limits)
-    assert ask(c).status_code == 200  # spends $0.60 of a $0.60 share (20% of $3)
+    assert ask(c).status_code == 200  # the second call passes the $0.60 share (20% of $3)
     r = ask(c)
     assert r.status_code == 429 and r.json()["error"]["code"] == "per_day"
-    assert limits.spent_today(PEER) == pytest.approx(0.60)
+    assert limits.spent_today(PEER) == pytest.approx(0.64)
     other = ask(c, headers=ORIGIN)  # same peer: still refused
     assert other.status_code == 429
 
@@ -388,11 +388,17 @@ def test_untrusted_x_real_ip_is_logged_once(caplog: pytest.LogCaptureFixture) ->
     assert sum("X-Real-IP ignored" in r.message for r in caplog.records) == 1
 
 
-def test_the_allowance_check_sizes_the_actual_question() -> None:
-    from conftest import make_asker
+def test_a_visitor_is_not_cut_off_by_what_a_call_could_cost() -> None:
+    from haf_ai_ui.pricing import Usage
 
-    asker = make_asker(ScriptedModel([], model_id="claude-opus-5-5"))
-    assert asker.first_call_bound("\u4e2d" * 500) > asker.first_call_bound("x" * 500)
+    usage = Usage(0, 100)  # $0.002 per call at opus output prices
+    script = [text_turn("Nothing found.", usage=usage, model="claude-opus-5-5")] * 2
+    limits = VisitorLimits(per_window=10, per_day=20)
+    c = client(ScriptedModel(script, model_id="claude-opus-5-5"), cap=3.0, limits=limits)
+    assert ask(c).status_code == 200
+    limits.charge(PEER, 0.597)  # $0.001 of the $0.60 share is left, less than any call's bound
+    assert ask(c).status_code == 200
+    assert ask(c).status_code == 429
 
 
 def test_connect_page_is_served_with_a_slash_and_never_with_a_local_address() -> None:

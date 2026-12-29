@@ -225,7 +225,7 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
             state["warned_untrusted_ip"] = True
             log.warning("X-Real-IP ignored: peer %s is not in HAF_AI_UI_TRUSTED_PROXIES", client)
         allowance = settings.daily_cap_usd * settings.visitor_share - limits.spent_today(key)
-        if allowance < asker.first_call_bound(question):
+        if allowance <= 0:
             return _error(429, "per_day", "You have used your share of today's budget. It resets at 00:00 UTC.")
         refusal = limits.acquire(key)
         if refusal is not None:
