@@ -127,6 +127,12 @@ class Settings:
     max_tokens: int = 2048
     git_hash: str = "unspecified"
 
+    @property
+    def reports_url(self) -> str:
+        """The HAF AI node's public address: links to its raw reports start with it."""
+        parts = urlsplit(self.connect_url or self.haf_ai_url)
+        return f"{parts.scheme}://{parts.netloc}"
+
     @classmethod
     def from_env(cls) -> Settings:
         frontend_url = _base_url("FRONTEND_URL", cls.frontend_url, allow_path=False)

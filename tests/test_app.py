@@ -20,6 +20,7 @@ from haf_ai_ui.app import MAX_BODY_BYTES, create_app
 from haf_ai_ui.config import Settings
 from haf_ai_ui.limits import VisitorLimits
 from haf_ai_ui.model import FakeModel
+from haf_ai_ui.sources import SourceRegistry
 
 STATIC = Path(__file__).resolve().parent.parent / "src" / "haf_ai_ui" / "static"
 
@@ -127,6 +128,7 @@ def test_build_hands_the_resolver_to_the_asker(tmp_path) -> None:
 
     asker, _http = build(Settings(resolver_url="https://node.example/haf-ai-api", state_dir=str(tmp_path)))
     assert asker.resolver_url == "https://node.example/haf-ai-api"
+    assert asker.reports_url == "https://testapi.hivescan.info"  # the default HAF AI's node
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -153,6 +155,47 @@ console.log(JSON.stringify(out));
         ["https://hive.blog/@a/p", "https://node.example/haf-ai-api/go/@a/p?c=haf-ai-ui&s=x", None, community,
          None, None, *[None] * 4],
     ]
+
+
+REPORTS = "https://node.example"
+REPORT_LINKS = [
+    "/hafbe-api/witnesses/gtg", "/hafbe-api/witnesses/a.b-c1", "/hafbe-api/proposals?status=active&page-size=20",
+    "/haf-stats-api/network/vote-stats?from_date=2026-12-01&to_date=2026-12-28&granularity=day",
+    "/hafbe-api/hbd/status?from-block=2026-12-26+00%3A00%3A00",
+]
+NOT_REPORT_LINKS = [
+    "/hafbe-api", "/hafbe-api/", "/hafah-api/accounts", "/hafbe-api/../admin",
+    "/hafbe-api/x/../../admin", "//evil.example",
+    "/hafbe-api/%2e%2e/admin", "/hafbe-api/x?a=<b>", "/hafbe-api/x#y", "/hafbe-api/x\n", ".evil.example/hafbe-api/x",
+    "@evil.example/hafbe-api/x", "/hafbe-api/x?u=https://evil.example",
+]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_page_and_the_server_accept_the_same_report_links() -> None:
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    safe_link = re.search(r"function safeLink\(href\) \{.*?\n\}", script, re.S)
+    assert safe_link
+    links = [REPORTS + path for path in REPORT_LINKS + NOT_REPORT_LINKS] + ["https://evil.example/hafbe-api/witnesses"]
+    probe = safe_link.group(0) + f"""
+const config = {{frontend: {{url: "https://hive.blog"}}, resolver: null, reports: "{REPORTS}"}};
+console.log(JSON.stringify({json.dumps(links)}.map(safeLink)));
+"""
+    done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
+    expected = [REPORTS + path for path in REPORT_LINKS] + [None] * (len(NOT_REPORT_LINKS) + 1)
+    assert json.loads(done.stdout) == expected
+    for link, accepted in zip(links, expected, strict=True):
+        reg = SourceRegistry("https://hive.blog", reports_url=REPORTS)
+        reg.prepare({"report": "witnesses", "title": "Hive witnesses", "as_of": "2026-12-28T00:00:00Z", "link": link})
+        source = reg.get(1)
+        assert source and source.link == (accepted or ""), link
+
+
+def test_reports_link_to_the_public_address_of_the_node() -> None:
+    settings = Settings(haf_ai_url="http://haf-ai:8000/mcp", connect_url="https://node.example/haf-ai-api/mcp")
+    assert settings.reports_url == REPORTS
+    assert Settings(haf_ai_url="https://node.example:8443/mcp").reports_url == "https://node.example:8443"
+    assert client(settings=settings).get("/api/config").json()["reports"] == REPORTS
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -182,15 +225,19 @@ def test_the_page_names_an_author_only_where_there_is_one() -> None:
     probe = """
 class El { constructor() { this.kids = []; this.textContent = ""; }
   replaceChildren() { this.kids = []; } appendChild(e) { this.kids.push(e); } append(...e) { this.kids.push(...e); } }
-const list = new El(), document = {createElement: () => new El()}, $ = () => list, safeLink = (h) => h;
+const list = new El(), document = {createElement: (tag) => Object.assign(new El(), {tag})}, $ = () => list;
+const safeLink = (h) => h === "bad" ? null : h || null;
 """ + render.group(0) + """
 renderSources([{n: 1, title: "A post", author: "alice", link: "x"},
-               {n: 2, title: "Profile of @bob", author: "", link: "y"}], "found-list");
-console.log(JSON.stringify(list.kids.map((li) => [li.id, ...li.kids.map((k) => k.textContent)])));
+               {n: 2, title: "Profile of @bob", author: "", link: "y"},
+               {n: 3, title: "Hive witnesses", author: "", link: ""},
+               {n: 4, title: "A wrong link", author: "", link: "bad"}], "found-list");
+console.log(JSON.stringify(list.kids.map((li) => [li.id, li.kids[0].tag, ...li.kids.map((k) => k.textContent)])));
 """
     done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
     assert json.loads(done.stdout) == [
-        ["found-list-1", "A post", " by @alice"], ["found-list-2", "Profile of @bob"]]
+        ["found-list-1", "a", "A post", " by @alice"], ["found-list-2", "a", "Profile of @bob"],
+        ["found-list-3", "span", "Hive witnesses"]]  # a report without a public address: named, not linked
 
 
 def test_config_names_the_resolver_the_page_may_link_to() -> None:
