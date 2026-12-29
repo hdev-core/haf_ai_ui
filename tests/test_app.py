@@ -430,6 +430,18 @@ def test_connect_url_must_not_hold_shell_characters(monkeypatch: pytest.MonkeyPa
         Settings.from_env()
 
 
+def test_explore_links_favour_no_one() -> None:
+    page = client().get("/").text
+    groups = re.findall(r"<h3>.*?</ul>", page, re.S)
+    assert len(groups) == 3
+    for group in groups:
+        links = re.findall(r'<li><a href="(https://[^"/]+[^"]*)" target="_blank" rel="noopener noreferrer">([^<]+)</a> '
+                           r"<span>[^<]+</span></li>", group)
+        assert len(links) == group.count("<li>") > 1
+        names = [name for _, name in links]
+        assert names == sorted(names, key=str.lower)
+
+
 def test_static_files_are_revalidated() -> None:
     c = client()
     assert c.get("/static/connect.js").headers["cache-control"] == "no-cache"
@@ -587,7 +599,7 @@ def test_the_page_lists_what_was_found_until_the_end(ending: str, status: str, h
 const els = {}, log = [];
 globalThis.document = {getElementById: (id) => els[id] ??= { hidden: id === "result", value: "a question", focus() {}}};
 """ + script + """
-const state = () => [$("status").textContent, $("found").hidden, $("result").hidden];
+const state = () => [$("status").textContent, $("found").hidden, $("result").hidden, $("ask-form").ariaBusy];
 renderSources = (s, list) => { queueMicrotask(() => log.push([list, s.length, ...state()])); return new Set(s); };
 renderAnswer = (text) => log.push([text]);
 $("found").hidden = true;
@@ -602,7 +614,7 @@ ask({preventDefault() {}}).then(() => console.log(JSON.stringify(
 """
     probe = f"const ENDING = {json.dumps(ending)};" + probe.replace('"use strict";', "")
     done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, encoding="utf-8", check=True)
-    log, said, found_hidden, is_hidden, disabled = json.loads(done.stdout)
-    assert log[0] == ["found-list", 2, "Found 2 sources. Working on the answer…", False, True]
+    log, said, found_hidden, is_hidden, busy, disabled = json.loads(done.stdout)
+    assert log[0] == ["found-list", 2, "Found 2 sources. Working on the answer…", False, True, "true"]
     assert (["A [1]. B é."] in log) is not hidden
-    assert (said, found_hidden, is_hidden, disabled) == (status, True, hidden, False)
+    assert (said, found_hidden, is_hidden, busy, disabled) == (status, True, hidden, "false", False)

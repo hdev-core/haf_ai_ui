@@ -154,6 +154,7 @@ async function ask(event) {
   }
   const button = $("ask-button");
   button.disabled = true;
+  $("ask-form").ariaBusy = "true";
   $("result").hidden = true;
   setStatus("Searching Hive…");
   try {
@@ -190,6 +191,7 @@ async function ask(event) {
     setStatus("The demo is not reachable right now.");
   } finally {
     $("found").hidden = true;
+    $("ask-form").ariaBusy = "false";
     button.disabled = false;
   }
 }
@@ -199,8 +201,17 @@ function updateCount() {
   $("char-count").textContent = n > 400 ? n + " / 500" : "";
 }
 
+// An example fills the box; asking stays the visitor's own click, as each question counts.
+function useExample(event) {
+  if (event.target.tagName !== "BUTTON") return;
+  $("question").value = event.target.textContent;
+  updateCount();
+  $("question").focus();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   $("ask-form").addEventListener("submit", ask);
   $("question").addEventListener("input", updateCount);
+  $("examples").addEventListener("click", useExample);
   loadConfig();
 });
