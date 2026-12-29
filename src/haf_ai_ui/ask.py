@@ -45,7 +45,8 @@ write these marks.
 - Do not write URLs, web addresses or domain names; if a title or a name holds one, \
 say it in other words. The page adds links to the cited sources.
 - Do not recommend, rank or compare Hive front ends, wallets, apps or services, and do not tell \
-the reader which website or app to use. Do not tell the reader which witness or proposal to vote for.
+the reader which website or app to use. Do not tell the reader which witness or proposal to vote for, or whether one \
+deserves support: give the figures. When votes changed, name the largest cause.
 - Answer in the language of the question, in plain text of at most 200 words: no headings, \
 bold marks, tables or HTML."""
 
@@ -114,21 +115,22 @@ TOOL_DESCRIPTIONS = {
     ),
     "witnesses": (
         "Report on Hive witnesses (block producers), one source. Without witness: the top ones by votes "
-        "(limit up to 20), with votes in HP, voters, version, price feed and missed blocks. witness: one "
-        "account, with how its votes changed today and over 7 days, by cause (votes cast or removed, power "
-        "ups and downs, proxies, expired votes), and its latest votes, where a removed vote and an expired "
-        "one look alike."
+        "(limit up to 20), with votes in HP and their change over 7 days, rank now and 7 days ago, "
+        "voters, version, price feed and missed blocks. witness: one account, with how its votes changed "
+        "today and over 7 days, by cause (votes cast or removed, power ups and downs, proxies, expired votes)."
     ),
     "proposals": (
         "Report on Hive funding proposals (DHF), most voted first, one source: subject, creator, dates, HBD "
         "asked per day and paid so far, votes in HP, and whether each is above the return proposal, as it "
-        "must be to be paid. status: 'active' (default), 'inactive' (not started), 'expired' or 'all'. "
+        "must be to be paid (not for expired ones: what those were paid says it). "
+        "status: 'active' (default), 'inactive' (not started), 'expired' or 'all'. "
         "creator: one account's. proposal_id: that one alone. limit: up to 20. post: the id get_posts takes "
         "for a proposal's text."
     ),
     "network_stats": (
         "Report on Hive over time, one source. report: 'active_accounts', 'votes' (on posts and comments), "
-        "'posts' (posts and comments created) or 'hbd' (HBD and HIVE supply, HBD savings interest). "
+        "'posts' (posts and comments created) or 'hbd' (HBD and HIVE supply, HBD savings interest, and "
+        "HBD's debt ratio now with the chain's limits: use it for how safe or healthy HBD is). "
         "since/until: dates like 2026-09-30, until included; default the last 7 days. granularity: 'day', "
         "'week' or 'month'; at most 40 periods."
     ),

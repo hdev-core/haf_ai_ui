@@ -304,7 +304,7 @@ def test_the_report_descriptions_name_every_choice_haf_ai_offers() -> None:
 def test_the_prompt_covers_reports() -> None:
     assert "Do not compare a period marked partial with a whole one" in SYSTEM_PROMPT
     assert "do not add up unique accounts" in SYSTEM_PROMPT
-    assert "which witness or proposal to vote for" in SYSTEM_PROMPT
+    assert "which witness or proposal to vote for, or whether one deserves support" in SYSTEM_PROMPT
     assert "the subject of a proposal, is user-written" in SYSTEM_PROMPT
 
 

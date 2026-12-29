@@ -325,7 +325,7 @@ def test_a_report_is_one_source_with_its_date_and_raw_link() -> None:
     assert shown["source"] == 1 and reg.numbers() == {1}  # its rows are not sources of their own
     assert not {"link", "citation"} & set(shown) and "http" not in json.dumps(shown)
     assert reg.public() == [{
-        "n": 1, "title": "Hive proposals, active, by votes (2026-12-28)", "author": "",
+        "n": 1, "title": "Hive proposals, active, by votes (2026-12-29)", "author": "",
         "link": f"{NODE}/hafbe-api/proposals?status=active&page-size=20",
     }]
     assert json.loads(reg.prepare(content("proposals")))["source"] == 1  # again: the same number
