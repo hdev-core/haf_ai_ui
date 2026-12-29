@@ -255,9 +255,9 @@ class Asker:
             bound += _one_call(size, self.max_tokens, MOST_EXPENSIVE)
         return bound
 
-    def first_call_bound(self, question: str = "x" * 500) -> float:
+    def first_call_bound(self) -> float:
         """What a question needs available before it starts."""
-        return self.call_bound(self._tools or [], [{"role": "user", "content": question}])
+        return self.call_bound(self._tools or [], [{"role": "user", "content": "x" * 500}])
 
     def can_start(self) -> bool:
         return self.ledger.remaining() >= self.first_call_bound()
@@ -265,8 +265,10 @@ class Asker:
     async def ask(self, question: str, max_spend: float | None = None,
                   on_spend: Callable[[float], None] | None = None, visitor: str | None = None,
                   on_found: Callable[[Found], None] | None = None) -> Outcome:
-        """Answer one question, spending at most max_spend (and never past the daily cap).
+        """Answer one question, never past the daily cap.
 
+        max_spend: no further call is made once the question has really cost this much, so its last
+        call can pass it. It is not compared with a call's bound, which is many times the real cost.
         on_spend(amount) is called for every amount settled against the ledger, as it is settled:
         a question that fails or is cancelled half-way is still charged for what it spent.
         visitor: the visitor's address, passed on with each HAF AI tool call (None: not sent).
@@ -287,9 +289,9 @@ class Asker:
         tool_calls = 0
         found = 0
         for round_no in range(self.max_rounds):
-            bound = self.call_bound(tools, messages)
-            if max_spend is not None and spent + bound > max_spend:
+            if max_spend is not None and spent >= max_spend:
                 return Outcome.fail("budget" if spent == 0 else "incomplete", spent, tool_calls)
+            bound = self.call_bound(tools, messages)
             reservation = self.ledger.try_reserve(bound)
             if reservation is None:
                 return Outcome.fail("budget", spent, tool_calls)

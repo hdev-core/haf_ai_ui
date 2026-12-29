@@ -441,9 +441,11 @@ async def test_the_visitor_allowance_bounds_a_question(hafai: FakeHafAi) -> None
     model = ScriptedModel([tool_turn(SEARCH, usage=usage, model="claude-opus-5-5"),
                            text_turn("A [1].", usage=usage, model="claude-opus-5-5")], model_id="claude-opus-5-5")
     asker = make_asker(model, hafai)
-    first = asker.first_call_bound()
-    outcome = await asker.ask("q?", max_spend=0.20 + first * 1.01)
+    outcome = await asker.ask("q?", max_spend=0.20)
     assert outcome.status == "incomplete" and len(model.seen) == 1
+    model = ScriptedModel([tool_turn(SEARCH, usage=usage, model="claude-opus-5-5"),
+                           text_turn("A [1].", usage=usage, model="claude-opus-5-5")], model_id="claude-opus-5-5")
+    assert (await make_asker(model, hafai).ask("q?", max_spend=0.21)).status == "ok"  # real cost, not the bound
     none = make_asker(ScriptedModel([], model_id="claude-opus-5-5"), hafai)
     assert (await none.ask("q?", max_spend=0.0)).status == "budget"
 

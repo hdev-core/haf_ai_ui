@@ -135,7 +135,7 @@ All `HAF_AI_UI_*`; unset and empty both mean the default.
 | `EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max` |
 | `ANTHROPIC_KEY_FILE` | `/run/secrets/anthropic_key` | File holding the API key |
 | `DAILY_CAP_USD` | `3` | Spending stops for the day at this amount |
-| `VISITOR_SHARE` | `0.2` | Share of the daily cap one visitor may spend per day |
+| `VISITOR_SHARE` | `0.2` | Share of the daily cap one visitor may spend per day, counted in real cost: a visitor who reaches it gets no further model call, so only the call that reached it can pass it |
 | `PER_10MIN` / `PER_DAY` | `5` / `20` | Questions per visitor |
 | `MAX_CONCURRENT` | `4` | Questions answered at once, all visitors together |
 | `TRUSTED_PROXIES` | none | IPs or CIDR ranges whose `X-Real-IP` is believed |
