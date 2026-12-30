@@ -24,63 +24,92 @@ function safeLink(href) {
   return bases.some((base) => href.startsWith(base)) ? href : null;
 }
 
-// The answer text with [n] citations turned into links to the matching source below it.
+function openInNewTab(a, href) {
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer nofollow ugc";
+}
+
+// One line of the answer, its [n] citations turned into links: to the post itself, or, for a source
+// that is no post (a report opens as raw data) or has no link, to its place in the list.
+function renderLine(line, cited) {
+  const parts = [];
+  let last = 0;
+  for (const m of line.matchAll(/\[(\d{1,3})\]/g)) {
+    parts.push(line.slice(last, m.index));
+    const source = cited.get(Number(m[1]));
+    if (source) {
+      const a = document.createElement("a");
+      const href = source.author && safeLink(source.link);
+      if (href) openInNewTab(a, href);
+      else a.href = "#sources-" + source.n;
+      a.className = "cite";
+      a.title = source.title;
+      a.textContent = m[0];
+      parts.push(a);
+    }
+    last = m.index + m[0].length;
+  }
+  parts.push(line.slice(last));
+  return parts;
+}
+
+// Paragraphs, and lists of the lines that start with "- ". Nothing else is markup.
 function renderAnswer(text, cited) {
   const box = $("answer");
   box.replaceChildren();
-  for (const paragraph of text.split(/\n{2,}/)) {
-    const p = document.createElement("p");
-    const lines = paragraph.split("\n");
-    lines.forEach((line, i) => {
-      if (i > 0) p.appendChild(document.createElement("br"));
-      let last = 0;
-      for (const m of line.matchAll(/\[(\d{1,3})\]/g)) {
-        p.appendChild(document.createTextNode(line.slice(last, m.index)));
-        const n = Number(m[1]);
-        if (cited.has(n)) {
-          const a = document.createElement("a");
-          a.href = "#sources-" + n;
-          a.className = "cite";
-          a.textContent = "[" + n + "]";
-          p.appendChild(a);
-        }
-        last = m.index + m[0].length;
-      }
-      p.appendChild(document.createTextNode(line.slice(last)));
-    });
-    box.appendChild(p);
+  let block = null;
+  let inList = false;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) {
+      if (!inList) block = null; // a list goes on over a blank line, a paragraph does not
+      continue;
+    }
+    const item = /^[-*•]\s+(.+)$/.exec(line);
+    if (!block || inList !== Boolean(item)) {
+      inList = Boolean(item);
+      block = document.createElement(inList ? "ul" : "p");
+      box.append(block);
+    } else if (!inList) {
+      block.append(document.createElement("br"));
+    }
+    if (item) {
+      const li = document.createElement("li");
+      li.append(...renderLine(item[1], cited));
+      block.append(li);
+    } else {
+      block.append(...renderLine(line, cited));
+    }
   }
 }
 
-// Fills the list with this id, and returns the numbers shown.
+// Fills the list with this id, and returns the sources shown, by number.
 function renderSources(sources, listId) {
   const list = $(listId);
   list.replaceChildren();
-  const cited = new Set();
+  const shown = new Map();
   for (const s of sources) {
     const href = safeLink(s.link);
     if ((!href && s.link !== "") || !Number.isInteger(s.n)) continue;
-    cited.add(s.n);
+    shown.set(s.n, s);
     const li = document.createElement("li");
     li.id = listId + "-" + s.n;
     li.value = s.n;
     const label = document.createElement(href ? "a" : "span"); // a report may have no public address
-    if (href) {
-      label.href = href;
-      label.target = "_blank";
-      label.rel = "noopener noreferrer nofollow ugc";
-    }
+    if (href) openInNewTab(label, href);
     label.textContent = s.title || "Untitled post";
-    li.appendChild(label);
-    if (s.author) { // a profile, a community or a report has none
-      const by = document.createElement("span");
-      by.className = "muted";
-      by.textContent = " by @" + s.author;
-      li.appendChild(by);
+    li.append(label);
+    // A profile, a community or a report has none of these.
+    const about = [s.author && "@" + s.author, s.date, s.community].filter(Boolean).join(" · ");
+    if (about) {
+      const line = document.createElement("span");
+      line.className = "about";
+      line.textContent = about;
+      li.append(line);
     }
-    list.appendChild(li);
+    list.append(li);
   }
-  return cited;
+  return shown;
 }
 
 async function readJson(response) {

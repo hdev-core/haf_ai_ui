@@ -48,7 +48,7 @@ say it in other words. The page adds links to the cited sources.
 the reader which website or app to use. Do not tell the reader which witness or proposal to vote for, or whether one \
 deserves support: give the figures. When votes changed, name the largest cause.
 - Answer in the language of the question, in plain text of at most 200 words: no headings, \
-bold marks, tables or HTML."""
+bold marks, tables or HTML. For a list, start each item on a line of its own with "- ", without sub-items."""
 
 
 def system_prompt() -> str:
@@ -364,7 +364,8 @@ class Asker:
         answer, cited = clean_answer("\n".join(turn.texts), registry.numbers())
         if not cited or not answer:
             return Outcome.fail("no_answer", spent, tool_calls)
-        sources = [s.public() for n in cited if (s := registry.get(n)) is not None]
+        # Numbered as the answer cites them, not as they were found.
+        sources = [{**s.public(), "n": i} for i, n in enumerate(cited, 1) if (s := registry.get(n)) is not None]
         return Outcome("ok", answer, sources, spent, tool_calls)
 
 

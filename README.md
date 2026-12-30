@@ -21,7 +21,8 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
   shown answer comes from a cited source is the model's instruction, not something the server can
   check.
 - **The server builds every link.** The model never sees a URL: each post, profile, community
-  and report in a tool result gets a source number, and the model cites those numbers. The page links only
+  and report in a tool result gets a source number, and the model cites those numbers (the page
+  shows them renumbered from 1, in the order cited). The page links only
   cited, retrieved sources: a profile as `<front end>/@account`, a community as
   `<front end>/trending/hive-NNNNNN`, both always direct and not counted by a resolver; a post
   as `<front end>/@author/permlink`, built from an author and permlink that passed HAF

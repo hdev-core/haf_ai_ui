@@ -43,6 +43,8 @@ REPORT_LINK_RE = re.compile(
 )
 MAX_SOURCES = 40
 TITLE_CHARS = 200
+COMMUNITY_TITLE_CHARS = 60
+DATE_RE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}(?=T|\Z)")
 
 
 def is_post_id(author: object, permlink: object) -> bool:
@@ -61,14 +63,24 @@ class Source:
     permlink: str
     title: str
     link: str
+    date: str = ""  # a post's only: a report has its own in the title
+    community: str = ""
 
     def public(self) -> dict[str, Any]:
-        return {"n": self.n, "title": self.title, "author": self.author, "link": self.link}
+        return {"n": self.n, "title": self.title, "author": self.author, "link": self.link,
+                "date": self.date, "community": self.community}
 
 
 def _plain(text: str, limit: int) -> str:
-    # Titles are user-written: shown as link labels, so web addresses in them are removed too.
-    return strip_links(text[: limit * 4])[:limit]
+    # Titles are user-written: shown as link labels, so web addresses in them are removed too,
+    # also one that only the cut makes ("evil.community").
+    return strip_links(strip_links(text[: limit * 4])[:limit])
+
+
+def _community_label(community: str, title: object) -> str:
+    # With the id: titles are free text, and any community can take another's.
+    shown = _plain(title, COMMUNITY_TITLE_CHARS) if isinstance(title, str) else ""
+    return f"{shown} ({community})" if shown else community
 
 
 def _sanitise(value: Any, text_chars: int, list_limit: int) -> Any:
@@ -115,14 +127,15 @@ class SourceRegistry:
     def get(self, n: int) -> Source | None:
         return self._by_n.get(n)
 
-    def _add(self, key: tuple[str, str], title: str, link: str, author: str = "", permlink: str = "") -> int | None:
+    def _add(self, key: tuple[str, str], title: str, link: str, author: str = "", permlink: str = "",
+             date: str = "", community: str = "") -> int | None:
         known = self._by_id.get(key)
         if known is not None:
             return known.n
         if len(self._by_n) >= MAX_SOURCES:
             return None
         n = len(self._by_n) + 1
-        self._by_id[key] = self._by_n[n] = Source(n, author, permlink, title, link)
+        self._by_id[key] = self._by_n[n] = Source(n, author, permlink, title, link, date, community)
         return n
 
     def _add_item(self, item: dict[str, Any]) -> int | None:
@@ -135,16 +148,19 @@ class SourceRegistry:
         title = item.get("title")
         shown = _plain(title, TITLE_CHARS) if isinstance(title, str) else ""
         if isinstance(author, str) and isinstance(permlink, str) and is_post_id(author, permlink):
+            date = DATE_RE.match(str(item.get("created")))
+            place = ""
+            if isinstance(community, str) and COMMUNITY_RE.match(community):
+                place = _community_label(community, item.get("community_title"))
             return self._add(
-                (author, permlink), shown or f"Reply by @{author}", self._link(author, permlink), author, permlink
+                (author, permlink), shown or f"Reply by @{author}", self._link(author, permlink), author, permlink,
+                date.group() if date else "", place,
             )
         if "followers" in item and isinstance(account, str) and ACCOUNT_RE.match(account):
             return self._add(("/@", account), f"Profile of @{account}", f"{self.frontend_url}/@{account}")
         if "subscribers" in item and isinstance(community, str) and COMMUNITY_RE.match(community):
             link = f"{self.frontend_url}/trending/{community}"
-            # With the id: titles are free text, and any community can take another's.
-            label = f"Community: {shown} ({community})" if shown else f"Community: {community}"
-            return self._add(("/trending", community), label, link)
+            return self._add(("/trending", community), f"Community: {_community_label(community, title)}", link)
         return None
 
     def _link(self, author: str, permlink: str) -> str:

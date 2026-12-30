@@ -18,12 +18,21 @@ MAX_ANSWER_CHARS = 4000
 # Bounded parts and excluded delimiters keep these linear.
 _MD_LINK = re.compile(r"!?\[([^\[\]\n]{0,300})\]\(([^()\s]{0,2000})(?:\s{1,3}\"[^\"\n]{0,300}\")?\)")
 _CITE = re.compile(r"\[\s{0,3}(\d{1,3}(?:\s{0,3}(?:[,;]|-|–)\s{0,3}\d{1,3}){0,9})\s{0,3}\]")
+_SHOWN_CITE = re.compile(r"\[(\d{1,3})\]")
 # Bold text, whose marks the page would show. Only pairs, and none opening right after an ASCII
 # word ("2**3"); languages without spaces do join bold text to what follows it.
 _BOLD = re.compile(r"(?<![A-Za-z0-9_)*])(\*{2,3})(?=[^\s*])([^*\n]{1,300})(?<=\S)\1(?!\*)")
 # HAF AI's marks around quoted text, in case the model copies them.
 _QUOTE_MARK = re.compile(r"\[/?quote\] ?", re.I)
-_CONTROL = re.compile(r"[\u0000-\u0008\u000b-\u001f\u007f-\u009f​-‏ -‮⁠-⁯﻿]")
+# Control and invisible characters: one inside an address would hide it from the checks below.
+_CONTROL = re.compile(
+    r"[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f"
+    r"\u2028-\u202e\u2060-\u206f\u3164\ufeff\U000e0000-\U000e007f]"
+)
+# Accents piled on one letter, which draw over the lines around it: three are kept.
+_ACCENT = r"[\u0300-\u036f\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff]"
+_PILED = re.compile(f"(?<={_ACCENT * 3}){_ACCENT}+")
+_EMPTY_ITEM = re.compile(r"[-*•][\s.,;:!?]*")
 _TOKEN = re.compile(r"\S+")
 # Dots written to dodge filters: evil[.]com, evil(.)com, and look-alike dots.
 _DOTS = re.compile(r"\[\.\]|\(\.\)|\{\.\}|[。．｡ꓸ‧·․﹒]")
@@ -81,7 +90,7 @@ def _drop_links(text: str) -> str:
 
 def strip_links(text: str) -> str:
     """Remove web addresses from a short text (post titles shown as link labels)."""
-    text = _CONTROL.sub("", text)
+    text = _PILED.sub("", _CONTROL.sub("", text))
     return " ".join(_drop_links(_MD_LINK.sub(lambda m: m.group(1), text)).split())
 
 
@@ -97,7 +106,8 @@ def _citation_numbers(group: str) -> list[int]:
 
 
 def clean_answer(text: str, valid: set[int]) -> tuple[str, list[int]]:
-    """(answer for the page, cited source numbers in first-cited order)."""
+    """(answer for the page, the cited sources' numbers in first-cited order). The answer's own
+    citations count from 1 in that order: [2] is the second number of the list."""
     text = _CONTROL.sub("", text[: MAX_ANSWER_CHARS * 2])
     # Before the addresses go: one inside bold text would take one of its two marks along.
     text = _BOLD.sub(r"\2", text)
@@ -108,22 +118,19 @@ def clean_answer(text: str, valid: set[int]) -> tuple[str, list[int]]:
     text = _CITE.sub(lambda m: m.group(0) if text[m.start() - 1 : m.start()] in ("", " ", "\n", "]")
                      else f" {m.group(0)}", text)
     text = _drop_links(text)
-    cited: list[int] = []
-
-    def keep(match: re.Match[str]) -> str:
-        kept = [n for n in _citation_numbers(match.group(1)) if n in valid]
-        for n in kept:
-            if n not in cited:
-                cited.append(n)
-        return "".join(f"[{n}]" for n in kept)
-
-    text = _CITE.sub(keep, text)
+    text = _CITE.sub(lambda m: "".join(f"[{n}]" for n in _citation_numbers(m.group(1)) if n in valid), text)
     # Tidy what the steps above left: doubled spaces, space before punctuation, empty brackets.
     text = re.sub(r"[ \t]{2,}", " ", text)
-    text = re.sub(r" +([.,;:!?])", r"\1", text)
+    text = re.sub(r"(?m)(?<!^[-*•]) +([.,;:!?])", r"\1", text)  # not after a list mark: "- .env"
     text = re.sub(r"\(\s{0,3}\)", "", text)
-    lines = [line.strip() for line in text.split("\n")]
+    # A list item that was only an address or an unknown citation is empty now.
+    lines = [line for line in map(str.strip, text.split("\n")) if not _EMPTY_ITEM.fullmatch(line)]
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     if len(text) > MAX_ANSWER_CHARS:
         text = text[:MAX_ANSWER_CHARS].rsplit(" ", 1)[0] + " …"
-    return text, cited
+    # Last, and in one pass: only what is still in the text is cited, and no new number is read as an old one.
+    cited: dict[int, int] = {}
+    text = _SHOWN_CITE.sub(
+        lambda m: f"[{cited.setdefault(int(m.group(1)), len(cited) + 1)}]" if int(m.group(1)) in valid else "", text
+    )
+    return text, list(cited)

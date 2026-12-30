@@ -134,21 +134,32 @@ form[aria-busy="true"] ~ #status::before {
 .card { margin-top: 1rem; padding: 1.25rem 1.5rem 1.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 .card h2:first-child { margin-top: 0; }
 #answer { font-size: 1.08rem; line-height: 1.7; overflow-wrap: anywhere; }
-#answer p { margin: 0 0 0.9rem; }
+#answer p, #answer ul { margin: 0 0 0.9rem; }
+#answer ul { padding-left: 1.2rem; }
+#answer li::marker { color: var(--accent); }
 #answer-heading:focus { outline: none; }
 a.cite { padding: 0.1em 0.3em; font-size: 0.78em; font-weight: 650; text-decoration: none; background: var(--tint); border-radius: 4px; }
+
+/* The sources come right after the answer, or beside it where there is room. */
+#result { display: grid; gap: 1.5rem 2.5rem; align-items: start; margin-top: 1rem; }
+#result > * { margin-top: 0; }
+#result h2:first-child { margin-top: 0; }
+@media (min-width: 60rem) {
+  main > #result { grid-template-columns: minmax(0, 1fr) 19rem; max-width: none; }
+}
 
 /* Each source's number sits in a hexagon, the shape of the Hive mark. */
 .sources { list-style: none; margin: 0; padding: 0; }
 .sources li { position: relative; margin: 0; padding: 0.45rem 0.5rem 0.45rem 2.9rem; border-radius: 4px; scroll-margin-top: 1rem; overflow-wrap: anywhere; }
 .sources li::before {
-  content: counter(list-item);
+  content: "";
   position: absolute;
   left: 0.4rem;
   top: 0.45rem;
   width: 1.85rem;
   font-size: 0.8rem;
   font-weight: 650;
+  height: 1.6rem;
   line-height: 1.6rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -156,6 +167,9 @@ a.cite { padding: 0.1em 0.3em; font-size: 0.78em; font-weight: 650; text-decorat
   background: var(--tint);
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
+/* What was found while the answer is written has no number yet: the answer gives it one. */
+ol.sources li::before { content: counter(list-item); }
+.about { display: block; color: var(--muted); font-size: 0.88rem; line-height: 1.45; }
 .sources li:target { background: var(--tint); }
 .sources li:target::before { color: var(--on-accent); background: var(--accent); }
 

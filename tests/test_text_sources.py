@@ -8,8 +8,15 @@ import time
 import pytest
 from conftest import fixture
 
-from haf_ai_ui.sources import MAX_RESULT_CHARS, MAX_SOURCES, SourceRegistry, is_post_id
-from haf_ai_ui.text import MAX_ANSWER_CHARS, clean_answer
+from haf_ai_ui.sources import (
+    COMMUNITY_TITLE_CHARS,
+    MAX_RESULT_CHARS,
+    MAX_SOURCES,
+    SourceRegistry,
+    _community_label,
+    is_post_id,
+)
+from haf_ai_ui.text import MAX_ANSWER_CHARS, clean_answer, strip_links
 
 
 @pytest.mark.parametrize(
@@ -63,8 +70,18 @@ def test_bold_marks_are_removed(text: str, shown: str) -> None:
 
 def test_citations_are_filtered_and_ordered() -> None:
     answer, cited = clean_answer("A [3]. B [1; 3, 7]. C [7]. D [2,2].", {1, 2, 3})
-    assert answer == "A [3]. B [1][3]. C. D [2][2]."
+    assert answer == "A [1]. B [2][1]. C. D [3][3]."  # numbered as they come
     assert cited == [3, 1, 2]
+
+
+def test_a_citation_cut_off_with_a_long_answer_is_not_listed() -> None:
+    answer, cited = clean_answer("A [2]. " + "word " * (MAX_ANSWER_CHARS // 5) + "B [1].", {1, 2})
+    assert answer.startswith("A [1].") and cited == [2]
+
+
+def test_what_cleaning_leaves_is_no_new_citation() -> None:
+    # The empty brackets go after the citations were checked.
+    assert clean_answer("A [()7]. B [()2]. C [1].", {1, 2}) == ("A . B [1]. C [2].", [2, 1])
 
 
 def test_control_and_invisible_characters_are_removed() -> None:
@@ -101,6 +118,22 @@ def test_registry_numbers_posts_and_builds_links() -> None:
     # The same post again keeps its number.
     again = json.loads(reg.prepare({"posts": [{"author": "hiveio", "permlink": first.permlink, "title": "x"}]}))
     assert again["posts"][0]["source"] == 1
+
+
+def test_a_post_has_its_date_and_community() -> None:
+    reg = SourceRegistry("https://hive.blog")
+    reg.prepare(content("search_posts"))
+    first = reg.public()[0]
+    assert (first["date"], first["community"]) == ("2025-08-13", "Olio di Balena (hive-146620)")
+    post = {"author": "alice", "title": "x"}
+    reg = SourceRegistry("https://hive.blog")
+    reg.prepare({"posts": [
+        {**post, "permlink": "a", "created": "yesterday", "community": "photography", "community_title": "Hive"},
+        {**post, "permlink": "b", "created": None, "community": "hive-1", "community_title": "Win at evil.com " * 20},
+        {**post, "permlink": "c", "created": "2026-12-30<b>", "community": "hive-2"},
+    ]})
+    assert [(s["date"], s["community"][-8:]) for s in reg.public()] == [("", ""), ("", "(hive-1)"), ("", "hive-2")]
+    assert "evil" not in reg.public()[1]["community"] and len(reg.public()[1]["community"]) < 80
 
 
 def content(name: str) -> dict:
@@ -326,7 +359,7 @@ def test_a_report_is_one_source_with_its_date_and_raw_link() -> None:
     assert not {"link", "citation"} & set(shown) and "http" not in json.dumps(shown)
     assert reg.public() == [{
         "n": 1, "title": "Hive proposals, active, by votes (2026-12-29)", "author": "",
-        "link": f"{NODE}/hafbe-api/proposals?status=active&page-size=20",
+        "link": f"{NODE}/hafbe-api/proposals?status=active&page-size=20", "date": "", "community": "",
     }]
     assert json.loads(reg.prepare(content("proposals")))["source"] == 1  # again: the same number
     assert json.loads(reg.prepare(content("witnesses")))["source"] == 2
@@ -359,3 +392,23 @@ def test_a_report_is_listed_without_a_link_when_there_is_none() -> None:
         reg = SourceRegistry("https://hive.blog", reports_url=reports_url)
         reg.prepare({**content("witnesses"), "link": link})
         assert [s["link"] for s in reg.public()] == [""]
+
+
+@pytest.mark.parametrize(("text", "shown"), [
+    ("- .env is a file [1]\n- ...and more", "- .env is a file [1]\n- ...and more"),
+    ("- one [1]\n- https://evil.com\n- [9].\n- two", "- one [1]\n- two"),
+])
+def test_cleaning_keeps_a_list_whole(text: str, shown: str) -> None:
+    assert clean_answer(text, {1})[0] == shown
+
+
+@pytest.mark.parametrize("hidden", "\u00ad\u034f\u061c\u115f\u180e\u200b\u3164\U000e0041")
+def test_an_invisible_character_does_not_hide_an_address(hidden: str) -> None:
+    assert clean_answer(f"See evil{hidden}.com now [1]", {1})[0] == "See now [1]"
+    assert strip_links(f"evil{hidden}.com") == ""
+
+
+def test_a_title_cannot_become_an_address_by_the_cut_or_draw_over_its_neighbours() -> None:
+    label = _community_label("hive-123", "a" * (COMMUNITY_TITLE_CHARS - 9) + " evil.community")
+    assert "evil" not in label and label.endswith(" (hive-123)")
+    assert strip_links("z" + "\u0301" * 59 + " Việt") == "z" + "\u0301" * 3 + " Việt"

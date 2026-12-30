@@ -43,16 +43,20 @@
     <p id="mode" class="notice" hidden></p>
     <p id="status" role="status" aria-live="polite"></p>
 
-    <section id="result" class="card" hidden aria-labelledby="answer-heading">
-      <h2 id="answer-heading" tabindex="-1">Answer</h2>
-      <div id="answer"></div>
-      <h2>Sources</h2>
-      <ol id="sources" class="sources"></ol>
+    <section id="result" hidden aria-labelledby="answer-heading">
+      <div class="card">
+        <h2 id="answer-heading" tabindex="-1">Answer</h2>
+        <div id="answer"></div>
+      </div>
+      <div>
+        <h2>Sources</h2>
+        <ol id="sources" class="sources"></ol>
+      </div>
     </section>
 
     <section id="found" class="card" hidden aria-labelledby="found-heading">
       <h2 id="found-heading">Found so far</h2>
-      <ol id="found-list" class="sources"></ol>
+      <ul id="found-list" class="sources"></ul>
     </section>
   </main>
 

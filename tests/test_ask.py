@@ -42,8 +42,9 @@ async def test_only_retrieved_sources_can_be_cited(hafai: FakeHafAi) -> None:
     model = ScriptedModel([tool_turn(SEARCH), text_turn("Fact [2]. Invented [9]. Both [2, 9, 1].")])
     outcome = await make_asker(model, hafai).ask("q?")
     assert outcome.status == "ok"
-    assert outcome.answer == "Fact [2]. Invented. Both [2][1]."
-    assert [s["n"] for s in outcome.sources] == [2, 1]
+    assert outcome.answer == "Fact [1]. Invented. Both [1][2]."  # numbered as they come
+    found = fixture("search_posts")["result"]["structuredContent"]["posts"]
+    assert [(s["n"], s["title"]) for s in outcome.sources] == [(1, found[1]["title"]), (2, found[0]["title"])]
 
 
 async def test_answer_without_citation_is_not_shown(hafai: FakeHafAi) -> None:
@@ -132,7 +133,7 @@ async def test_the_sources_found_so_far_are_reported_after_each_round(hafai: Fak
 
     outcome = await make_asker(model, hafai).ask("q?", on_found=on_found)
     assert reported == [[1, 2, 3, 4]]
-    assert [s["n"] for s in outcome.sources] == [2]  # the answer still lists only what it cites
+    assert [s["n"] for s in outcome.sources] == [1]  # the answer still lists only what it cites
 
 
 async def test_refusal(hafai: FakeHafAi) -> None:
@@ -272,7 +273,8 @@ async def test_who_an_account_is_can_be_answered_from_its_profile(hafai: FakeHaf
                            text_turn("It describes itself as an IT wizard and Hive witness [1].")])
     outcome = await make_asker(model, hafai).ask("Who is gtg?")
     assert outcome.status == "ok"
-    assert outcome.sources == [{"n": 1, "title": "Profile of @gtg", "author": "", "link": f"{FRONTEND}/@gtg"}]
+    assert outcome.sources == [{"n": 1, "title": "Profile of @gtg", "author": "", "link": f"{FRONTEND}/@gtg",
+                                "date": "", "community": ""}]
 
 
 async def test_a_community_can_be_found_and_cited(hafai: FakeHafAi) -> None:
@@ -281,7 +283,7 @@ async def test_a_community_can_be_found_and_cited(hafai: FakeHafAi) -> None:
     outcome = await make_asker(model, hafai).ask("Is there a photography community?")
     assert hafai.calls == [("communities", {"query": "photography", "limit": 8})]
     assert outcome.sources == [{"n": 1, "title": "Community: Photography Lovers (hive-194913)", "author": "",
-                                "link": f"{FRONTEND}/trending/hive-194913"}]
+                                "link": f"{FRONTEND}/trending/hive-194913", "date": "", "community": ""}]
 
 
 async def test_a_question_about_the_chain_is_answered_from_a_report(hafai: FakeHafAi) -> None:
