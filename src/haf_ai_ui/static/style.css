@@ -62,7 +62,7 @@ h2 { font-size: 1.15rem; line-height: 1.3; margin: 1.75rem 0 0.5rem; }
 a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 
-textarea:focus-visible, button:focus-visible, a:focus-visible {
+textarea:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
@@ -84,7 +84,7 @@ textarea {
 }
 ::placeholder { color: var(--muted); opacity: 1; }
 
-.row { display: flex; align-items: center; gap: 1rem; margin-top: 0.75rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.75rem; }
 
 button {
   padding: 0.6rem 1.75rem;
@@ -99,9 +99,11 @@ button {
 button:hover { filter: brightness(1.08); }
 button:disabled { opacity: 0.6; cursor: progress; }
 
+/* Only where Enter sends (app.js sendOnEnter), and not beside another hint. */
+#keys { display: none; }
+@media (hover: hover) and (pointer: fine) { #hint:empty ~ #keys { display: inline; } }
+
 #examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
-/* Once a question is asked, the answer takes their place. */
-form[aria-busy] ~ #examples { display: none; }
 #examples button {
   padding: 0.35rem 0.8rem;
   font-size: 0.9rem;
@@ -113,11 +115,22 @@ form[aria-busy] ~ #examples { display: none; }
 }
 #examples button:hover { background: var(--tint); filter: none; }
 
+button.quiet { padding: 0.4rem 1rem; font-size: 0.95rem; color: var(--fg); background: transparent; border-color: var(--border); }
+button.quiet:hover { background: var(--tint); filter: none; }
+
+/* The question, once asked: the answer starts right below it. */
+#asked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; max-width: none; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+#asked h2 { margin: 0; font-size: 1.4rem; letter-spacing: -0.015em; overflow-wrap: anywhere; text-wrap: balance; }
+#asked h2:focus { outline: none; }
+#asked .row { margin: 0; gap: 0.6rem; }
+main:has(> #start[hidden]) { padding-top: 1rem; }
+
 .notice { padding: 0.6rem 0.9rem; background: var(--tint); border-radius: 6px; }
 
-#status { min-height: 1.6rem; margin: 1.25rem 0 0; }
+#status { margin: 1.25rem 0 0; }
+#status:empty { margin: 0; }
 /* While a question is being answered: a hexagon that turns. */
-form[aria-busy="true"] ~ #status::before {
+#status.busy::before {
   content: "";
   display: inline-block;
   width: 0.95rem;
@@ -129,7 +142,7 @@ form[aria-busy="true"] ~ #status::before {
   animation: turn 1.8s ease-in-out infinite;
 }
 @keyframes turn { to { transform: rotate(180deg); } }
-@media (prefers-reduced-motion: reduce) { form[aria-busy="true"] ~ #status::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #status.busy::before { animation: none; } }
 
 .card { margin-top: 1rem; padding: 1.25rem 1.5rem 1.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 .card h2:first-child { margin-top: 0; }
@@ -174,6 +187,9 @@ ol.sources li::before { content: counter(list-item); }
 .sources li:target::before { color: var(--on-accent); background: var(--accent); }
 
 #explore { padding-block: 2rem 2.5rem; border-top: 1px solid var(--line); }
+#explore summary { cursor: pointer; }
+#explore summary h2 { display: inline; }
+#explore:not([open]) { padding-block: 1.25rem; }
 #explore h2 { margin: 0; font-size: 1.35rem; letter-spacing: -0.01em; }
 #explore p { margin: 0.25rem 0 1.5rem; }
 .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1.75rem 2.5rem; }
@@ -188,10 +204,6 @@ footer p { margin: 0.3rem 0; }
 /* Connect page */
 main > h1 { margin: 0 0 0.75rem; font-size: clamp(1.7rem, 1.2rem + 2vw, 2.4rem); line-height: 1.15; letter-spacing: -0.025em; text-wrap: balance; }
 main > h2 { margin-top: 2.25rem; }
-code, pre { font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
-code { padding: 0.1rem 0.3rem; background: var(--panel); border-radius: 4px; overflow-wrap: anywhere; }
-pre { padding: 0.8rem 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; }
-pre code { padding: 0; }
-.copy-row { flex-wrap: wrap; }
+code { font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; padding: 0.1rem 0.3rem; background: var(--panel); border-radius: 4px; overflow-wrap: anywhere; }
 .copy-row code { padding: 0.6rem 0.9rem; border: 1px solid var(--border); border-radius: 6px; }
 main li { margin-bottom: 0.4rem; }

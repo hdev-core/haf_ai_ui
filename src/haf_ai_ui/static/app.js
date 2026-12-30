@@ -174,6 +174,12 @@ async function loadConfig() {
   $("ask-button").disabled = false;
 }
 
+// While a question is answered, and after, it stands on one line in place of the form.
+function showForm(shown) {
+  $("start").hidden = $("examples").hidden = !shown;
+  $("asked").hidden = shown;
+}
+
 async function ask(event) {
   event.preventDefault();
   const question = $("question").value.trim();
@@ -183,9 +189,14 @@ async function ask(event) {
   }
   const button = $("ask-button");
   button.disabled = true;
-  $("ask-form").ariaBusy = "true";
+  $("status").className = "busy";
   $("result").hidden = true;
+  $("ask-another").hidden = $("copy-link").hidden = true;
+  setHint("");
   setStatus("Searching Hive…");
+  $("asked-question").textContent = question;
+  showForm(false);
+  $("asked-question").focus();
   try {
     const r = await fetch("/api/ask", {
       method: "POST",
@@ -220,9 +231,20 @@ async function ask(event) {
     setStatus("The demo is not reachable right now.");
   } finally {
     $("found").hidden = true;
-    $("ask-form").ariaBusy = "false";
+    $("status").className = "";
     button.disabled = false;
+    if ($("result").hidden) {
+      showForm(true); // no answer: the question is there to change or send again
+      button.focus();
+    } else {
+      $("ask-another").hidden = false;
+      $("copy-link").hidden = !(navigator.clipboard && window.isSecureContext);
+    }
   }
+}
+
+function setHint(text) {
+  $("hint").textContent = text;
 }
 
 function updateCount() {
@@ -230,17 +252,79 @@ function updateCount() {
   $("char-count").textContent = n > 400 ? n + " / 500" : "";
 }
 
-// An example fills the box; asking stays the visitor's own click, as each question counts.
-function useExample(event) {
-  if (event.target.tagName !== "BUTTON") return;
-  $("question").value = event.target.textContent;
+// An example or a shared link fills the box; asking stays the visitor's own act, as each question counts.
+function fillQuestion(text) {
+  $("question").value = text.slice(0, 500);
   updateCount();
+  setHint("Press Ask to send it. It uses one question.");
   $("question").focus();
+}
+
+// Back to the form. The last question stays in the box, selected: typing replaces it.
+function askAnother() {
+  $("result").hidden = true;
+  setStatus("");
+  showForm(true);
+  $("question").focus();
+  $("question").select();
+}
+
+// The question goes after the #, which browsers do not send to any server.
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(
+      location.origin + "/#q=" + encodeURIComponent($("asked-question").textContent));
+    setStatus("Link copied. It opens this page with the question filled in, not yet asked.");
+  } catch {
+    setStatus("Could not copy the link.");
+  }
+}
+
+function followHash() {
+  if (location.hash === "#explore") $("explore").open = true;
+  if (!location.hash.startsWith("#q=")) return;
+  let question = "";
+  try {
+    // Cleaned as the server does, so the box shows what will be asked: no hidden characters or lines.
+    question = decodeURIComponent(location.hash.slice(3)).replace(/[^\P{C}\s]/gu, "").replace(/\s+/g, " ").trim();
+  } catch {
+    // a broken link
+  }
+  // Used once: Back must not bring it again, over an answer or a changed question.
+  history.replaceState(null, "", location.pathname + location.search);
+  if (!question || $("status").className === "busy") return;
+  if (!$("asked").hidden) askAnother();
+  fillQuestion(question);
+}
+
+// Enter sends where there is a real keyboard; on a touch keyboard it stays a new line.
+function sendOnEnter(event) {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  event.preventDefault();
+  // Not while the key is held down: it may be from the page before, which opened a shared link.
+  if (!event.repeat && !$("ask-button").disabled) $("ask-form").requestSubmit();
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   $("ask-form").addEventListener("submit", ask);
-  $("question").addEventListener("input", updateCount);
-  $("examples").addEventListener("click", useExample);
+  $("question").addEventListener("input", () => {
+    updateCount();
+    setHint("");
+  });
+  $("question").addEventListener("keydown", sendOnEnter);
+  $("examples").addEventListener("click", (event) => {
+    if (event.target.tagName === "BUTTON") fillQuestion(event.target.textContent);
+  });
+  $("ask-another").addEventListener("click", askAnother);
+  $("copy-link").addEventListener("click", copyLink);
+  // On a phone the list is longer than the rest of the page.
+  if (matchMedia("(max-width: 36rem)").matches) $("explore").open = false;
+  // The link in the header opens it each time, also when the address already ends in #explore.
+  document.querySelector('nav a[href="#explore"]').addEventListener("click", () => {
+    $("explore").open = true;
+  });
+  window.addEventListener("hashchange", followHash);
+  followHash();
   loadConfig();
 });

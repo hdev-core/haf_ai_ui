@@ -37,6 +37,9 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
   or compare front ends, wallets, apps or services, and its tool descriptions (written here, not
   taken from HAF AI) name none. The page's "Explore Hive" section lists front ends, explorers and
   other sites in alphabetical order; the model never sees it.
+- **A question is asked only by the visitor.** An example, or a link made with "Copy question link"
+  (`/#q=...`), fills the box and never sends. The question is after the `#`, so opening the link
+  does not put it in any server's log.
 - **The API key stays on the server.** It is read from a file (a Docker secret), never from the
   repo, the environment, the image or the browser. The page talks only to this server. The
   service refuses to start if any `ANTHROPIC_*` variable is set, since the SDK would still read

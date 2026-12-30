@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ask Hive in your own Claude</title>
+  <meta name="description" content="Add HAF AI to Claude as a connector to search and read Hive in your own chats. Free, read-only, no key needed.">
+  <meta property="og:title" content="Ask Hive in your own Claude">
+  <meta property="og:description" content="Add HAF AI to Claude as a connector to search and read Hive in your own chats. Free, read-only, no key needed.">
+  <meta property="og:type" content="website">
   <link rel="icon" href="/static/favicon.png" sizes="96x96" type="image/png">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
@@ -26,7 +30,7 @@
     <h2>The connector address</h2>
     <div class="row copy-row">
       <code id="mcp-url">{{MCP_URL}}</code>
-      <button type="button" id="copy-button" hidden>Copy</button>
+      <button type="button" data-copy="mcp-url" aria-label="Copy the address" hidden>Copy</button>
     </div>
     <p id="copy-status" class="muted" role="status" aria-live="polite"></p>
 
@@ -44,7 +48,10 @@
       connect to it.</p>
 
     <h2>Claude Code</h2>
-    <pre><code id="cli-command">claude mcp add --transport http ask-hive '{{MCP_URL}}'</code></pre>
+    <div class="row copy-row">
+      <code id="cli-command">claude mcp add --transport http ask-hive '{{MCP_URL}}'</code>
+      <button type="button" data-copy="cli-command" aria-label="Copy the command" hidden>Copy</button>
+    </div>
 
     <h2>What you can ask</h2>
     <ul>

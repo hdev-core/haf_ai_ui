@@ -1,18 +1,19 @@
-// Connect page: a Copy button for the connector address, shown only where the clipboard works.
+// Connect page: Copy buttons, shown only where the clipboard works.
 "use strict";
 
-const button = document.getElementById("copy-button");
 const status = document.getElementById("copy-status");
-const url = document.getElementById("mcp-url").textContent.trim();
 
 if (navigator.clipboard && window.isSecureContext) {
-  button.hidden = false;
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      status.textContent = "Copied.";
-    } catch {
-      status.textContent = "Could not copy: select the address and copy it.";
-    }
-  });
+  for (const button of document.querySelectorAll("button[data-copy]")) {
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      button.after(status); // beside the button pressed: there is one status for both
+      try {
+        await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent.trim());
+        status.textContent = "Copied.";
+      } catch {
+        status.textContent = "Could not copy: select the text and copy it.";
+      }
+    });
+  }
 }
