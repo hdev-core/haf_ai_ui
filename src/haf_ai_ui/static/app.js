@@ -298,14 +298,17 @@ async function copyLink() {
 
 function followHash() {
   if (location.hash === "#explore") $("explore").open = true;
-  if (!location.hash.startsWith("#q=") || $("status").className === "busy") return;
+  if (!location.hash.startsWith("#q=")) return;
   let question = "";
   try {
-    question = decodeURIComponent(location.hash.slice(3)).trim();
+    // Cleaned as the server does, so the box shows what will be asked: no hidden characters or lines.
+    question = decodeURIComponent(location.hash.slice(3)).replace(/[^\P{C}\s]/gu, "").replace(/\s+/g, " ").trim();
   } catch {
-    return; // a broken link
+    // a broken link
   }
-  if (!question) return;
+  // Used once: Back must not bring it again, over an answer or a changed question.
+  history.replaceState(null, "", location.pathname + location.search);
+  if (!question || $("status").className === "busy") return;
   if (!$("asked").hidden) askAnother();
   fillQuestion(question);
 }
@@ -315,7 +318,8 @@ function sendOnEnter(event) {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
   event.preventDefault();
-  if (!$("ask-button").disabled) $("ask-form").requestSubmit();
+  // Not while the key is held down: it may be from the page before, which opened a shared link.
+  if (!event.repeat && !$("ask-button").disabled) $("ask-form").requestSubmit();
 }
 
 document.addEventListener("DOMContentLoaded", () => {

@@ -24,7 +24,15 @@ _SHOWN_CITE = re.compile(r"\[(\d{1,3})\]")
 _BOLD = re.compile(r"(?<![A-Za-z0-9_)*])(\*{2,3})(?=[^\s*])([^*\n]{1,300})(?<=\S)\1(?!\*)")
 # HAF AI's marks around quoted text, in case the model copies them.
 _QUOTE_MARK = re.compile(r"\[/?quote\] ?", re.I)
-_CONTROL = re.compile(r"[\u0000-\u0008\u000b-\u001f\u007f-\u009f​-‏ -‮⁠-⁯﻿]")
+# Control and invisible characters: one inside an address would hide it from the checks below.
+_CONTROL = re.compile(
+    r"[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f"
+    r"\u2028-\u202e\u2060-\u206f\u3164\ufeff\U000e0000-\U000e007f]"
+)
+# Accents piled on one letter, which draw over the lines around it: three are kept.
+_ACCENT = r"[\u0300-\u036f\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff]"
+_PILED = re.compile(f"(?<={_ACCENT * 3}){_ACCENT}+")
+_EMPTY_ITEM = re.compile(r"[-*•][\s.,;:!?]*")
 _TOKEN = re.compile(r"\S+")
 # Dots written to dodge filters: evil[.]com, evil(.)com, and look-alike dots.
 _DOTS = re.compile(r"\[\.\]|\(\.\)|\{\.\}|[。．｡ꓸ‧·․﹒]")
@@ -82,7 +90,7 @@ def _drop_links(text: str) -> str:
 
 def strip_links(text: str) -> str:
     """Remove web addresses from a short text (post titles shown as link labels)."""
-    text = _CONTROL.sub("", text)
+    text = _PILED.sub("", _CONTROL.sub("", text))
     return " ".join(_drop_links(_MD_LINK.sub(lambda m: m.group(1), text)).split())
 
 
@@ -113,9 +121,10 @@ def clean_answer(text: str, valid: set[int]) -> tuple[str, list[int]]:
     text = _CITE.sub(lambda m: "".join(f"[{n}]" for n in _citation_numbers(m.group(1)) if n in valid), text)
     # Tidy what the steps above left: doubled spaces, space before punctuation, empty brackets.
     text = re.sub(r"[ \t]{2,}", " ", text)
-    text = re.sub(r" +([.,;:!?])", r"\1", text)
+    text = re.sub(r"(?m)(?<!^[-*•]) +([.,;:!?])", r"\1", text)  # not after a list mark: "- .env"
     text = re.sub(r"\(\s{0,3}\)", "", text)
-    lines = [line.strip() for line in text.split("\n")]
+    # A list item that was only an address or an unknown citation is empty now.
+    lines = [line for line in map(str.strip, text.split("\n")) if not _EMPTY_ITEM.fullmatch(line)]
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     if len(text) > MAX_ANSWER_CHARS:
         text = text[:MAX_ANSWER_CHARS].rsplit(" ", 1)[0] + " …"
