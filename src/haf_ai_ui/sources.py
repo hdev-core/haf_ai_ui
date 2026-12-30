@@ -148,10 +148,12 @@ class SourceRegistry:
         shown = _plain(title, TITLE_CHARS) if isinstance(title, str) else ""
         if isinstance(author, str) and isinstance(permlink, str) and is_post_id(author, permlink):
             date = DATE_RE.match(str(item.get("created")))
-            named = isinstance(community, str) and COMMUNITY_RE.match(community)
+            place = ""
+            if isinstance(community, str) and COMMUNITY_RE.match(community):
+                place = _community_label(community, item.get("community_title"))
             return self._add(
                 (author, permlink), shown or f"Reply by @{author}", self._link(author, permlink), author, permlink,
-                date.group() if date else "", _community_label(community, item.get("community_title")) if named else "",
+                date.group() if date else "", place,
             )
         if "followers" in item and isinstance(account, str) and ACCOUNT_RE.match(account):
             return self._add(("/@", account), f"Profile of @{account}", f"{self.frontend_url}/@{account}")
