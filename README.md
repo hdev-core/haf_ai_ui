@@ -51,7 +51,8 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
   restarts (the service will not start if it cannot write it). Days are UTC.
 - **Visitors are limited.** Per visitor: 5 questions per 10 minutes, 20 per day, one at a time,
   and at most 20% of the daily cap (IPv6 visitors grouped by /56; what a question spends is
-  charged as it is spent, so a question that fails half-way still counts). `X-Real-IP` is believed only
+  charged as it is spent, so a question that fails half-way still counts; one that fails on our side
+  at no cost does not). The page says how many are left once it is 2 or fewer. `X-Real-IP` is believed only
   from `HAF_AI_UI_TRUSTED_PROXIES`. These limits slow abuse; they do not stop someone with many
   addresses, which is why the daily cap exists.
 - **Post text is treated as data.** The model is told that quoted post, profile and

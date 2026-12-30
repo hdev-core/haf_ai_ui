@@ -5,9 +5,16 @@
 
 const $ = (id) => document.getElementById(id);
 let config = null;
+let questionsLeft = Infinity;
 
 function setStatus(text) {
-  $("status").textContent = text || "";
+  $("status").textContent = text.trim();
+}
+
+// Only when few are left. "For now": the 10-minute limit refills within minutes.
+function leftText() {
+  if (!(questionsLeft <= 2)) return ""; // or not known
+  return (questionsLeft || "No") + (questionsLeft === 1 ? " question" : " questions") + " left for now.";
 }
 
 function safeLink(href) {
@@ -138,6 +145,7 @@ async function* readEvents(response) {
 function showFound(found) {
   const n = renderSources(found, "found-list").size;
   if (!n) return;
+  $("found-heading").textContent = "Found so far";
   setStatus("Found " + n + (n === 1 ? " source." : " sources.") + " Working on the answer…");
   $("found").hidden = false;
 }
@@ -170,7 +178,10 @@ async function loadConfig() {
   }
   if (!config.budget_left) {
     setStatus("The demo's daily budget is used up. It resets at 00:00 UTC.");
+    return;
   }
+  questionsLeft = config.questions_left;
+  setStatus(leftText());
   $("ask-button").disabled = false;
 }
 
@@ -190,7 +201,8 @@ async function ask(event) {
   const button = $("ask-button");
   button.disabled = true;
   $("status").className = "busy";
-  $("result").hidden = true;
+  $("result").hidden = $("found").hidden = true;
+  let keepFound = false;
   $("ask-another").hidden = $("copy-link").hidden = true;
   setHint("");
   setStatus("Searching Hive…");
@@ -217,20 +229,24 @@ async function ask(event) {
       setStatus(error ? error.message + waitText(error.retry_after_s) : "Something went wrong. Please try again.");
       return;
     }
+    questionsLeft = data.questions_left;
     if (data.status !== "ok") {
-      setStatus(data.answer);
+      setStatus(data.answer + " " + leftText());
+      // What was found is still worth a look, unless the model refused the question.
+      keepFound = data.status !== "refused";
+      $("found-heading").textContent = "Found, but not an answer";
       return;
     }
     const cited = renderSources(data.sources || [], "sources");
     renderAnswer(data.answer, cited);
     $("result").hidden = false;
     const n = cited.size;
-    setStatus("Answer ready, with " + n + (n === 1 ? " source." : " sources."));
+    setStatus("Answer ready, with " + n + (n === 1 ? " source. " : " sources. ") + leftText());
     $("answer-heading").focus();
   } catch {
     setStatus("The demo is not reachable right now.");
   } finally {
-    $("found").hidden = true;
+    if (!keepFound) $("found").hidden = true;
     $("status").className = "";
     button.disabled = false;
     if ($("result").hidden) {
@@ -263,7 +279,7 @@ function fillQuestion(text) {
 // Back to the form. The last question stays in the box, selected: typing replaces it.
 function askAnother() {
   $("result").hidden = true;
-  setStatus("");
+  setStatus(leftText());
   showForm(true);
   $("question").focus();
   $("question").select();

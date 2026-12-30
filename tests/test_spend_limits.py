@@ -230,3 +230,24 @@ async def test_a_spent_call_budget_tells_the_model_the_demo_is_busy(second: tupl
     assert [name for name, _ in hafai.calls] == ["search_posts"]
     results = model.seen[1][-1]["content"]
     assert results[1]["is_error"] and "busy" in results[1]["content"]
+
+
+def test_what_is_left_refills_and_a_refund_gives_one_back() -> None:
+    clock = Clock()
+    limits = VisitorLimits(per_window=2, per_day=3, clock=clock)
+    assert limits.left("a") == 2
+    assert limits.acquire("a") is None
+    limits.release("a")
+    assert limits.left("a") == 1
+    assert limits.acquire("a") is None
+    limits.release("a", refund=True)
+    assert limits.left("a") == 1 and limits.left("b") == 2
+    clock.t += 601
+    assert limits.left("a") == 2  # the 10 minutes are over; one of the day's three is used
+    for _ in range(2):
+        assert limits.acquire("a") is None
+        limits.release("a")
+    clock.t += 601
+    assert limits.left("a") == 0  # the day's three
+    clock.t += 86400
+    assert limits.left("a") == 2

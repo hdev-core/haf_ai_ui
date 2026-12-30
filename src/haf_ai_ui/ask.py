@@ -163,7 +163,8 @@ TOOLS_TTL_S = 600.0
 _FINISHED = ("end_turn", "stop_sequence")
 
 MESSAGES = {
-    "no_answer": "Nothing retrieved from Hive answers this question.",
+    "no_answer": "Nothing found on Hive answers this question. Try other words, or name an account, a "
+                 "community or a date.",
     "refused": "The model declined to answer this question.",
     "budget": "The demo's daily budget is used up. It resets at 00:00 UTC.",
     "unavailable": "The demo cannot reach its sources right now. Please try again later.",
