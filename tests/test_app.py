@@ -646,14 +646,18 @@ def page(script: str, **values: Any) -> Any:
 
 
 PAGE_STUB = """
-const els = {}, log = [], submit = {preventDefault() {}};
+const els = {}, log = [], submit = {preventDefault() {}}, on = {};
 let keyboard = true;
-globalThis.document = {addEventListener() {}, getElementById: (id) => els[id] ??= {
-  id, hidden: ["result", "asked", "found"].includes(id), value: "a question", textContent: "", className: "",
+const listen = (id) => (type, f) => { on[id + " " + type] = f; };
+globalThis.document = {addEventListener: listen("page"), querySelector: () => $("explore-link"),
+  getElementById: (id) => els[id] ??= {
+  id, addEventListener: listen(id), hidden: ["result", "asked", "found"].includes(id),
+  value: "a question", textContent: "", className: "",
   focus() { log.push("focus " + id); }, select() { log.push("select " + id); },
   requestSubmit() { log.push("submit"); }}};
-globalThis.location = {origin: "https://ask.example", hash: ""};
-globalThis.window = {isSecureContext: true};
+globalThis.location = {origin: "https://ask.example", pathname: "/", search: "", hash: ""};
+globalThis.history = {replaceState(state, title, url) { location.hash = new URL(url, location.origin).hash; }};
+globalThis.window = {isSecureContext: true, addEventListener: listen("window")};
 Object.defineProperty(globalThis, "navigator", {value: {clipboard: {writeText: async (t) => log.push(t)}}});
 globalThis.matchMedia = () => ({matches: keyboard});
 const print = (v) => console.log(JSON.stringify(v));
@@ -685,6 +689,7 @@ copyLink().then(() => {
 @pytest.mark.parametrize(("hash_", "value"), [
     ("#q=%", "a question"), ("#q=%20", "a question"), ("#explore", "a question"), ("", "a question"),
     ("#q=" + "x" * 900, "x" * 500), ("#q=%3Cimg%20src%3Dx%3E", "<img src=x>"),
+    ("#q=one%0A%0A%0Atwo%20%E2%80%AE%E2%80%8B%20three", "one two three"),
 ])
 def test_an_odd_link_does_no_harm(hash_: str, value: str) -> None:
     assert page("""
@@ -704,11 +709,60 @@ def test_enter_sends_only_from_a_real_keyboard() -> None:
     assert page("""
 const press = (e) => sendOnEnter({key: "Enter", ...e, preventDefault() { log.push("no new line"); }});
 const tried = (e) => { log.length = 0; press(e); return [...log]; };
-const out = [tried({}), tried({shiftKey: true}), tried({isComposing: true}), tried({keyCode: 229}), tried({key: "a"})];
+const out = [tried({}), tried({shiftKey: true}), tried({isComposing: true}), tried({keyCode: 229}), tried({key: "a"}),
+  tried({repeat: true})];
 $("ask-button").disabled = true; out.push(tried({}));
 $("ask-button").disabled = keyboard = false; out.push(tried({}));
 print(out);
-""") == [["no new line", "submit"], [], [], [], [], ["no new line"], []]
+""") == [["no new line", "submit"], [], [], [], [], ["no new line"], ["no new line"], []]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_page_is_wired_from_a_shared_link_to_the_next_question() -> None:
+    config = {"frontend": {"name": "F", "url": "https://f.example"}, "reports": "", "connect": True,
+              "budget_left": True, "limits": {"per_10min": 5, "per_day": 20}, "model": {"kind": "claude"},
+              "questions_left": 5}
+    answer = {"status": "ok", "answer": "Yes [1].", "questions_left": 4, "sources": [
+        {"n": 1, "title": "T", "author": "a", "link": "https://f.example/@a/b", "date": "", "community": ""}]}
+    assert page("""
+Object.assign(document, {createElement: () => ({append() {}})});
+for (const id of ["answer", "sources", "found-list"]) Object.assign($(id), {replaceChildren() {}, append() {}});
+const seen = [], see = () => seen.push(["start", "examples", "asked", "result", "ask-another", "copy-link"]
+  .filter((id) => !$(id).hidden));
+const go = (hash) => { location.hash = hash; on["window hashchange"](); };
+(async () => {
+  $("explore").open = true;
+  location.hash = "#q=first";
+  globalThis.fetch = async () => Response.json(CONFIG);
+  on["page DOMContentLoaded"]();
+  await new Promise((done) => setTimeout(done, 20));
+  const out = [$("question").value, location.hash, $("ask-button").disabled, $("explore").open];
+  answerWith("data: " + JSON.stringify(ANSWER) + "\\n\\n");
+  const asked = on["ask-form submit"](submit);
+  see();
+  go("#q=busy");
+  await asked;
+  see();
+  go("#sources-1"); go("");
+  see();
+  on["ask-another click"]();
+  see();
+  on["examples click"]({target: {tagName: "BUTTON", textContent: "an example"}});
+  out.push($("question").value, $("hint").textContent.slice(0, 9));
+  on["question input"]();
+  out.push($("hint").textContent);
+  $("asked").hidden = $("result").hidden = false;
+  go("#q=second");
+  out.push($("question").value, $("result").hidden);
+  on["explore-link click"]();
+  out.push($("explore").open, "question keydown" in on, "copy-link click" in on);
+  print([out, seen]);
+})();
+""", CONFIG=config, ANSWER=answer) == [
+        ["first", "", False, False, "an example", "Press Ask", "", "second", True, True, True, True],
+        [["asked"], *[["asked", "result", "ask-another", "copy-link"]] * 2,
+         ["start", "examples", "ask-another", "copy-link"]],
+    ]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
