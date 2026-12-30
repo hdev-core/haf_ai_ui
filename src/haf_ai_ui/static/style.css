@@ -35,7 +35,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html { scroll-padding-bottom: 9rem; } /* clear of the docked question box */
+html { scroll-padding-bottom: 9.5rem; } /* clear of the docked question box */
 
 body {
   position: relative;
@@ -100,7 +100,12 @@ form {
   border-radius: 22px;
   box-shadow: var(--lift);
 }
-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), var(--lift); }
+form:focus-within {
+  border-color: var(--accent);
+  outline: 3px solid transparent; /* painted in forced colours, where shadows are not */
+  box-shadow: 0 0 0 3px var(--accent); /* where color-mix is unknown */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), var(--lift);
+}
 textarea {
   display: block;
   width: 100%;
@@ -116,6 +121,8 @@ textarea {
   resize: none;
   field-sizing: content;
 }
+/* Safari does not make room for the second line of the placeholder. */
+@media (max-width: 36rem) { form:not(.docked) textarea { min-height: 4.4rem; } }
 form .row { justify-content: flex-end; gap: 0.5rem 0.9rem; min-height: 2.75rem; margin: 0; padding-left: 0.8rem; }
 form .row .muted { font-size: 0.88rem; }
 #hint { flex: 1; }
@@ -124,11 +131,12 @@ form .row .muted { font-size: 0.88rem; }
 kbd { padding: 0.1rem 0.4rem; font: inherit; font-size: 0.8rem; border: 1px solid var(--line); border-radius: 5px; }
 
 /* With an answer on the page, it stays in reach at the bottom of the window, on fewer lines. */
-form.docked { position: sticky; bottom: 0.75rem; z-index: 1; display: flex; align-items: center; gap: 0.5rem; margin-top: 2.5rem; padding: 0.35rem; }
-form.docked textarea { flex: 1; min-width: 0; height: 2.75rem; padding: 0.55rem 0.9rem; font-size: 1.05rem; }
+form.docked { position: sticky; bottom: 0.75rem; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; margin-top: 2.5rem; padding: 0.35rem; }
+/* Never taller than html's scroll-padding-bottom, or it would cover what has the focus. */
+form.docked textarea { flex: 1; min-width: 0; height: 4.4rem; max-height: min(6rem, 30vh); padding: 0.55rem 0.9rem; font-size: 1.05rem; }
 @supports (field-sizing: content) { form.docked textarea { height: auto; } }
-form.docked .row { flex-wrap: nowrap; padding-left: 0; }
-form.docked #hint { display: none; }
+form.docked .row { display: contents; }
+form.docked #hint { flex: 0 0 100%; order: -1; padding-inline: 0.9rem; }
 
 ::placeholder { color: var(--muted); opacity: 1; }
 

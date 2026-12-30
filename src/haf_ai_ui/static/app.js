@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 let config = null;
 const answered = []; // this visit's {question, data}, kept in this page only
 let current = null; // the one of them on the page
-let closed = false; // no question can be sent until the page is loaded again
+let closed = ""; // why no question can be sent until the page is loaded again
 
 function setStatus(text) {
   $("status").textContent = text.trim();
@@ -164,7 +164,7 @@ function waitText(seconds) {
 }
 
 function stopAsking(text) {
-  closed = true;
+  closed = text;
   setHint("");
   setStatus(text);
 }
@@ -212,7 +212,7 @@ function showEarlier() {
     button.textContent = entry.question;
     button.addEventListener("click", () => {
       showAnswer(entry);
-      setStatus("");
+      setStatus(closed);
       $("asked-question").focus();
     });
     return button;
@@ -238,7 +238,8 @@ async function ask(event) {
   event.preventDefault();
   const question = $("question").value.trim();
   if (question.length < 3) {
-    setStatus("Please type a question.");
+    setHint("Please type a question."); // beside the box: the status may be out of view
+    $("question").focus();
     return;
   }
   const button = $("ask-button");
@@ -268,12 +269,12 @@ async function ask(event) {
     }
     if (!data || data.error) {
       const error = data && data.error;
-      closed = Boolean(error) && error.code === "budget";
+      closed = error && error.code === "budget" ? error.message : "";
       setStatus(error ? error.message + waitText(error.retry_after_s) : "Something went wrong. Please try again.");
       return;
     }
     if (data.status !== "ok") {
-      closed = data.status === "budget";
+      closed = data.status === "budget" ? data.answer : "";
       setStatus(data.answer + " " + (closed ? "" : leftText(data.questions_left)));
       // What was found is still worth a look, unless the model refused the question.
       keepFound = data.status !== "refused";
@@ -290,14 +291,15 @@ async function ask(event) {
   } finally {
     if (!keepFound) $("found").hidden = true;
     $("status").className = "";
-    button.disabled = closed;
+    button.disabled = Boolean(closed);
     $("ask-form").hidden = false;
     if ($("result").hidden) {
-      $("ask-form").className = "";
+      $("ask-form").className = $("found").hidden ? "" : "docked"; // in reach below a long list
       current = null;
       showEarlier();
       showStart(true); // no answer: the question is there to change or send again
-      (closed ? $("question") : button).focus();
+      (closed ? $("question") : button).focus({ preventScroll: true });
+      $("status").scrollIntoView({ block: "nearest" }); // why there is no answer
     } else {
       $("question").value = "";
       updateCount();
@@ -322,9 +324,9 @@ function fillQuestion(text) {
   $("question").focus();
 }
 
-async function copy(text, done) {
+async function copy(write, done) {
   try {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(write());
     setStatus(done);
   } catch {
     setStatus("Could not copy.");
@@ -333,14 +335,14 @@ async function copy(text, done) {
 
 // The question goes after the #, which browsers do not send to any server.
 function copyLink() {
-  return copy(location.origin + "/#q=" + encodeURIComponent($("asked-question").textContent),
+  return copy(() => location.origin + "/#q=" + encodeURIComponent($("asked-question").textContent),
     "Link copied. It opens this page with the question filled in, not yet asked.");
 }
 
 function copyAnswer() {
   const { question, data } = current;
   const sources = data.sources.map((s) => "[" + s.n + "] " + s.title + (safeLink(s.link) ? " " + s.link : ""));
-  return copy([question, data.answer, sources.join("\n")].join("\n\n"), "Answer copied, with its sources.");
+  return copy(() => [question, data.answer, sources.join("\n")].join("\n\n"), "Answer copied, with its sources.");
 }
 
 function followHash() {
