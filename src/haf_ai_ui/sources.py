@@ -72,8 +72,9 @@ class Source:
 
 
 def _plain(text: str, limit: int) -> str:
-    # Titles are user-written: shown as link labels, so web addresses in them are removed too.
-    return strip_links(text[: limit * 4])[:limit]
+    # Titles are user-written: shown as link labels, so web addresses in them are removed too,
+    # also one that only the cut makes ("evil.community").
+    return strip_links(strip_links(text[: limit * 4])[:limit])
 
 
 def _community_label(community: str, title: object) -> str:

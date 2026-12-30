@@ -8,8 +8,15 @@ import time
 import pytest
 from conftest import fixture
 
-from haf_ai_ui.sources import MAX_RESULT_CHARS, MAX_SOURCES, SourceRegistry, is_post_id
-from haf_ai_ui.text import MAX_ANSWER_CHARS, clean_answer
+from haf_ai_ui.sources import (
+    COMMUNITY_TITLE_CHARS,
+    MAX_RESULT_CHARS,
+    MAX_SOURCES,
+    SourceRegistry,
+    _community_label,
+    is_post_id,
+)
+from haf_ai_ui.text import MAX_ANSWER_CHARS, clean_answer, strip_links
 
 
 @pytest.mark.parametrize(
@@ -385,3 +392,23 @@ def test_a_report_is_listed_without_a_link_when_there_is_none() -> None:
         reg = SourceRegistry("https://hive.blog", reports_url=reports_url)
         reg.prepare({**content("witnesses"), "link": link})
         assert [s["link"] for s in reg.public()] == [""]
+
+
+@pytest.mark.parametrize(("text", "shown"), [
+    ("- .env is a file [1]\n- ...and more", "- .env is a file [1]\n- ...and more"),
+    ("- one [1]\n- https://evil.com\n- [9].\n- two", "- one [1]\n- two"),
+])
+def test_cleaning_keeps_a_list_whole(text: str, shown: str) -> None:
+    assert clean_answer(text, {1})[0] == shown
+
+
+@pytest.mark.parametrize("hidden", "\u00ad\u034f\u061c\u115f\u180e\u200b\u3164\U000e0041")
+def test_an_invisible_character_does_not_hide_an_address(hidden: str) -> None:
+    assert clean_answer(f"See evil{hidden}.com now [1]", {1})[0] == "See now [1]"
+    assert strip_links(f"evil{hidden}.com") == ""
+
+
+def test_a_title_cannot_become_an_address_by_the_cut_or_draw_over_its_neighbours() -> None:
+    label = _community_label("hive-123", "a" * (COMMUNITY_TITLE_CHARS - 9) + " evil.community")
+    assert "evil" not in label and label.endswith(" (hive-123)")
+    assert strip_links("z" + "\u0301" * 59 + " Việt") == "z" + "\u0301" * 3 + " Việt"
