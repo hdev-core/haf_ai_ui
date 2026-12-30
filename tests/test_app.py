@@ -198,45 +198,68 @@ def test_reports_link_to_the_public_address_of_the_node() -> None:
     assert client(settings=settings).get("/api/config").json()["reports"] == REPORTS
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
-def test_a_citation_leads_to_its_source_in_the_answers_list() -> None:
-    script = (STATIC / "app.js").read_text(encoding="utf-8")
-    functions = re.findall(r"^function render(?:Answer|Sources)\(.*?\n\}", script, re.S | re.M)
-    assert len(functions) == 2
-    probe = """
-class El { constructor() { this.kids = []; }
-  replaceChildren() { this.kids = []; } appendChild(e) { this.kids.push(e); } }
-const els = {}, $ = (id) => els[id] ??= new El(), safeLink = (h) => h;
-const document = {createElement: () => new El(), createTextNode: () => new El()};
-""" + "\n".join(functions) + """
-renderAnswer("RCs regenerate [2].", renderSources([{n: 2, title: "A post", link: "x"}], "sources"));
-console.log(JSON.stringify([$("answer").kids[0].kids.map((k) => k.href).filter(Boolean), $("sources").kids[0].id]));
-"""
-    done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
-    [href], source_id = json.loads(done.stdout)
-    assert href == f"#{source_id}"
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
-def test_the_page_names_an_author_only_where_there_is_one() -> None:
-    script = (STATIC / "app.js").read_text(encoding="utf-8")
-    render = re.search(r"function renderSources\(sources, listId\) \{.*?\n\}", script, re.S)
-    assert render
-    probe = """
-class El { constructor() { this.kids = []; this.textContent = ""; }
-  replaceChildren() { this.kids = []; } appendChild(e) { this.kids.push(e); } append(...e) { this.kids.push(...e); } }
-const list = new El(), document = {createElement: (tag) => Object.assign(new El(), {tag})}, $ = () => list;
+PAGE_DOM = """
+class El { constructor(tag) { this.tag = tag; this.kids = []; }
+  replaceChildren() { this.kids = []; } append(...e) { this.kids.push(...e); } }
+const els = {}, $ = (id) => els[id] ??= new El(id), document = {createElement: (tag) => new El(tag)};
 const safeLink = (h) => h === "bad" ? null : h || null;
-""" + render.group(0) + """
-renderSources([{n: 1, title: "A post", author: "alice", link: "x"},
-               {n: 2, title: "Profile of @bob", author: "", link: "y"},
-               {n: 3, title: "Hive witnesses", author: "", link: ""},
-               {n: 4, title: "A wrong link", author: "", link: "bad"}], "found-list");
-console.log(JSON.stringify(list.kids.map((li) => [li.id, li.kids[0].tag, ...li.kids.map((k) => k.textContent)])));
+const show = (e) => typeof e === "string" ? e : e.tag === "a" ? `<${e.textContent} ${e.href} ${e.target ?? ""}>`
+  : `${e.tag}(${e.kids.map(show).join("|")})`;
 """
-    done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
-    assert json.loads(done.stdout) == [
-        ["found-list-1", "a", "A post", " by @alice"], ["found-list-2", "a", "Profile of @bob"],
+
+
+def render(script: str) -> Any:
+    """Runs `script` with the page's rendering functions and a minimal DOM; what it logs, from JSON."""
+    source = (STATIC / "app.js").read_text(encoding="utf-8")
+    functions = re.findall(r"^function (?:openInNewTab|render\w+)\(.*?\n\}", source, re.S | re.M)
+    assert len(functions) == 4
+    done = subprocess.run(["node", "-e", "\n".join([PAGE_DOM, *functions, script])], capture_output=True, text=True,
+                          encoding="utf-8", check=True)
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_citation_opens_the_post_or_leads_to_its_place_in_the_list() -> None:
+    answer, ids = render("""
+renderAnswer("Post [1], report [2], unlinked [3], unknown [4].", renderSources([
+  {n: 1, title: "A post", author: "alice", link: "x"}, {n: 2, title: "Hive witnesses", author: "", link: "raw"},
+  {n: 3, title: "Hive proposals", author: "", link: ""}, {n: 4, title: "A wrong link", author: "bob", link: "bad"},
+], "sources"));
+console.log(JSON.stringify([show($("answer").kids[0]), $("sources").kids.map((li) => [li.id, li.value])]));
+""")
+    assert answer == "p(Post |<[1] x _blank>|, report |<[2] #sources-2 >|, unlinked |<[3] #sources-3 >|, unknown |.)"
+    assert ids == [["sources-1", 1], ["sources-2", 2], ["sources-3", 3]]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize(("text", "shown"), [
+    ("One.\nTwo.\n\nThree.", ["p(One.|br()|Two.)", "p(Three.)"]),
+    ("Six:\n- a\n- b\nEnd.", ["p(Six:)", "ul(li(a)|li(b))", "p(End.)"]),
+    ("- a\n\n- b\n\nEnd.", ["ul(li(a)|li(b))", "p(End.)"]),
+    ("* a [1]\n• b", ["ul(li(a |<[1] x _blank>|)|li(b))"]),
+    ("-5 HP\n- \n-- x", ["p(-5 HP|br()|- |br()|-- x)"]),
+    ("- <img src=x onerror=alert(1)>\n<b>x</b>", ["ul(li(<img src=x onerror=alert(1)>))", "p(<b>x</b>)"]),
+])
+def test_only_dashes_make_a_list(text: str, shown: list[str]) -> None:
+    assert render(f"""
+renderAnswer({json.dumps(text)}, new Map([[1, {{n: 1, title: "A post", author: "alice", link: "x"}}]]));
+console.log(JSON.stringify($("answer").kids.map(show)));
+""") == shown
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_source_shows_what_is_known_about_it() -> None:
+    assert render("""
+renderSources([
+  {n: 1, title: "A post", author: "alice", link: "x", date: "2026-12-30", community: "HiveDevs (hive-139531)"},
+  {n: 2, title: "Profile of @bob", author: "", link: "y", date: "", community: ""},
+  {n: 3, title: "Hive witnesses", author: "", link: ""}, {n: 4, title: "A wrong link", author: "", link: "bad"},
+], "found-list");
+console.log(JSON.stringify($("found-list").kids.map((li) => [li.id, li.kids[0].tag,
+  ...li.kids.map((k) => k.textContent)])));
+""") == [
+        ["found-list-1", "a", "A post", "@alice · 2026-12-30 · HiveDevs (hive-139531)"],
+        ["found-list-2", "a", "Profile of @bob"],
         ["found-list-3", "span", "Hive witnesses"]]  # a report without a public address: named, not linked
 
 
@@ -535,7 +558,7 @@ def test_the_page_gets_the_sources_found_before_the_answer() -> None:
     assert "content-security-policy" in r.headers
     first, final = stream_events(r.text)
     assert list(first) == ["found"] and [s["n"] for s in first["found"]] == [1, 2, 3, 4]
-    assert final["sources"][0] == first["found"][1]
+    assert final["sources"][0] == {**first["found"][1], "n": 1}
     # The last event is what a caller that does not stream gets.
     assert final == ask(client(ScriptedModel(list(script)))).json() and final["status"] == "ok"
 
