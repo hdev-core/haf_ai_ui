@@ -51,7 +51,9 @@ browser ──► haf_ai_ui (this repo) ──► Claude (Messages API, tool use
   restarts (the service will not start if it cannot write it). Days are UTC.
 - **Visitors are limited.** Per visitor: 5 questions per 10 minutes, 20 per day, one at a time,
   and at most 20% of the daily cap (IPv6 visitors grouped by /56; what a question spends is
-  charged as it is spent, so a question that fails half-way still counts). `X-Real-IP` is believed only
+  charged as it is spent, so a question that fails half-way still counts; one that fails on our side
+  at no cost does not, up to 5 per 10 minutes). The page says how many are left once it is 2 or fewer.
+  `X-Real-IP` is believed only
   from `HAF_AI_UI_TRUSTED_PROXIES`. These limits slow abuse; they do not stop someone with many
   addresses, which is why the daily cap exists.
 - **Post text is treated as data.** The model is told that quoted post, profile and
@@ -159,7 +161,7 @@ Compose also reads `HAF_AI_UI_PORT` (published loopback port, default 8080) and
 |---|---|
 | `GET /` | The page |
 | `GET /connect` | How to add HAF AI to your own Claude as a connector (no model, no cost here) |
-| `GET /api/config` | Front end, model kind, limits, whether today's budget has room |
+| `GET /api/config` | Front end, model kind, limits, how many questions the caller has left, whether today's budget has room |
 | `POST /api/ask` | `{"question": "..."}`; the Origin header must match the Host. This keeps other web sites' pages from using it; a script can still send both headers, so the per-visitor limits and the daily cap are what bound such use. With `Accept: text/event-stream` (the page sends it) the reply is `data:` events: `{"found": [...]}` with every source found so far, after each round of searches that found more, then the same JSON object other callers get, or an `error`. A proxy in front must not buffer them |
 | `GET /health`, `GET /version` | Liveness and the git hash, as in the HAF apps |
 

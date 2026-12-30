@@ -17,9 +17,10 @@ from conftest import FakeHafAi, ScriptedModel, make_asker, text_turn, tool_turn
 from starlette.testclient import TestClient
 
 from haf_ai_ui.app import MAX_BODY_BYTES, create_app
+from haf_ai_ui.ask import Asker
 from haf_ai_ui.config import Settings
 from haf_ai_ui.limits import VisitorLimits
-from haf_ai_ui.model import FakeModel
+from haf_ai_ui.model import FakeModel, ModelError
 from haf_ai_ui.sources import SourceRegistry
 
 STATIC = Path(__file__).resolve().parent.parent / "src" / "haf_ai_ui" / "static"
@@ -617,11 +618,17 @@ async def test_a_visitor_who_leaves_is_released_and_charged_what_it_cost() -> No
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 @pytest.mark.parametrize(("ending", "status", "hidden"), [
     ('{"status": "ok", "answer": "A [1]. B é.", "sources": [1]}', "Answer ready, with 1 source.", False),
-    ('{"status": "refused", "answer": "Declined."}', "Declined.", True),
+    ('{"status": "ok", "answer": "A [1]. B é.", "sources": [1, 2], "questions_left": 1}',
+     "Answer ready, with 2 sources. 1 question left for now.", False),
+    ('{"status": "ok", "answer": "A [1]. B é.", "sources": [1], "questions_left": 3}',
+     "Answer ready, with 1 source.", False),
+    ('{"status": "refused", "answer": "Declined.", "questions_left": 0}', "Declined. No questions left for now.", True),
+    ('{"status": "no_answer", "answer": "Nothing.", "questions_left": 2}', "Nothing. 2 questions left for now.", True),
     ('{"error": {"code": "internal", "message": "Went wrong."}}', "Went wrong.", True),
     ("", "Something went wrong. Please try again.", True),  # cut off
 ])
 def test_the_page_lists_what_was_found_until_the_end(ending: str, status: str, hidden: bool) -> None:
+    kept = '"no_answer"' in ending
     log, said, found_hidden, is_hidden, cls, disabled, start_hidden = page("""
 const state = () => [$("status").textContent, $("found").hidden, $("result").hidden, $("status").className];
 renderSources = (s, list) => { queueMicrotask(() => log.push([list, s.length, ...state()])); return new Set(s); };
@@ -632,8 +639,76 @@ ask(submit).then(() => print([log, ...state(), $("ask-button").disabled, $("star
     assert log[0] == "focus asked-question" and ("focus ask-button" if hidden else "focus answer-heading") in log
     assert log[1] == ["found-list", 2, "Found 2 sources. Working on the answer…", False, True, "busy"]
     assert (["A [1]. B é."] in log) is not hidden
-    assert (said, found_hidden, is_hidden, cls, disabled) == (status, True, hidden, "", False)
+    assert (said, found_hidden, is_hidden, cls, disabled) == (status, not kept, hidden, "", False)
     assert start_hidden is not hidden  # without an answer the form is back, with the question in it
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize(("budget_left", "left", "said", "disabled"), [
+    (True, 5, "", False), (True, 2, "2 questions left for now.", False), (True, 0, "No questions left for now.", False),
+    (False, 5, "The demo's daily budget is used up. It resets at 00:00 UTC.", True),
+])
+def test_the_page_opens_with_what_is_left(budget_left: bool, left: int, said: str, disabled: bool) -> None:
+    config = client().get("/api/config").json() | {"budget_left": budget_left, "questions_left": left}
+    assert page("""
+$("ask-button").disabled = true;
+globalThis.fetch = async () => new Response(JSON.stringify(CONFIG));
+fillQuestion("from a link");
+loadConfig().then(() => print([$("status").textContent, $("ask-button").disabled, $("hint").textContent === ""]));
+""", CONFIG=config) == [said, disabled, disabled]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize(("reply", "closed"), [
+    ({"error": {"code": "budget", "message": "Used up."}}, True), ({"status": "budget", "answer": "Used up."}, True),
+    ({"error": {"code": "busy", "message": "Busy."}}, False), ({"status": "no_answer", "answer": "No."}, False),
+])
+def test_ask_stays_off_once_the_budget_is_used_up(reply: dict[str, Any], closed: bool) -> None:
+    assert page("""
+answerWith("data: " + JSON.stringify(REPLY) + "\\n\\n");
+ask(submit).then(() => { fillQuestion("x"); print([$("ask-button").disabled, $("hint").textContent === "", log[1]]); });
+""", REPLY=reply | {"questions_left": 1}) == [closed, closed, "focus question" if closed else "focus ask-button"]
+
+
+def left(c: TestClient) -> int:
+    return c.get("/api/config").json()["questions_left"]
+
+
+def test_the_page_is_told_how_many_questions_are_left() -> None:
+    c = client(settings=Settings(per_10min=2, per_day=5))
+    assert [left(c), left(c)] == [2, 2]  # looking counts nothing
+    assert [ask(c).json()["questions_left"], ask(c).json()["questions_left"], left(c)] == [1, 0, 0]
+    assert ask(c).status_code == 429
+    model = ScriptedModel([text_turn("no source", model="claude-opus-5-5")])
+    spent = client(model, settings=Settings(visitor_share=1e-6))
+    assert ask(spent).json()["questions_left"] == left(spent) == 0  # questions left, but no money
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_question_our_side_fails_is_not_counted(stream: bool) -> None:
+    c = client(hafai=FakeHafAi(down=True), settings=Settings(per_10min=2))
+    counted = []
+    for _ in range(4):
+        r = ask(c, headers=STREAM if stream else ORIGIN)
+        assert (stream_events(r.text)[-1] if stream else r.json())["status"] == "unavailable"
+        counted.append(left(c))
+    assert counted == [2, 2, 1, 0]  # but endless retries are
+    assert ask(c).status_code == 429
+
+
+@pytest.mark.parametrize(("billed", "after"), [(True, 4), (False, 5)])
+def test_a_failed_question_that_may_have_cost_something_is_counted(billed: bool, after: int) -> None:
+    def fail(messages: object) -> Any:
+        raise ModelError("timeout", maybe_billed=billed)
+
+    c = client(ScriptedModel([fail], model_id="claude-opus-5-5"))
+    assert ask(c).json()["status"] == "unavailable" and left(c) == after
+
+
+def test_a_question_the_budget_stops_at_no_cost_is_not_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Asker, "can_start", lambda self: True)  # others spent the rest since it was asked
+    c = client(ScriptedModel([], model_id="claude-opus-5-5"), cap=1e-6)
+    assert ask(c).json()["status"] == "budget" and left(c) == 5
 
 
 def page(script: str, **values: Any) -> Any:
@@ -783,3 +858,21 @@ def test_the_examples_never_name_an_app_and_both_pages_have_a_preview() -> None:
     assert not [name for name in explored if name not in ("HAF", "Hive") and name in examples.group(0)]
     meta = r'<meta (?:name="description"|property="og:(?:title|description|type)") content="[^"{]+">'
     assert [len(re.findall(meta, c.get(path).text)) for path in ("/", "/connect")] == [4, 4]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_new_question_clears_what_the_last_one_left() -> None:
+    assert page("""
+const reply = {status: "no_answer", answer: "No.", questions_left: 4};
+answerWith("data: " + JSON.stringify(reply) + "\\n\\n");
+(async () => {
+  $("found-heading").textContent = "Found so far";
+  await ask(submit);
+  const out = [$("found-heading").textContent];
+  $("found").hidden = $("result").hidden = false;
+  const asked = ask(submit);
+  out.push($("found").hidden, $("result").hidden);
+  await asked;
+  print(out);
+})();
+""") == ["Found, but not an answer", True, True]

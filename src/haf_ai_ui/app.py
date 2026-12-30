@@ -188,6 +188,16 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
     async def version(request: Request) -> Response:
         return JSONResponse(settings.git_hash)
 
+    def visitor(request: Request) -> tuple[str, float]:
+        """Who is asking, and what is left of their share of today's budget."""
+        client = request.client.host if request.client else None
+        key = visitor_key(client, request.headers.getlist("x-real-ip"), settings.trusted_proxies)
+        return key, settings.daily_cap_usd * settings.visitor_share - limits.spent_today(key)
+
+    def questions_left(request: Request) -> int:
+        key, allowance = visitor(request)
+        return limits.left(key) if allowance > 0 else 0
+
     async def config(request: Request) -> Response:
         return JSONResponse({
             "frontend": {"name": settings.frontend_name, "url": settings.frontend_url},
@@ -198,6 +208,7 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
             "limits": {"per_10min": settings.per_10min, "per_day": settings.per_day,
                        "question_chars": MAX_QUESTION},
             "budget_left": asker.can_start(),
+            "questions_left": questions_left(request),
             "connect": connect_page is not None,
             "version": settings.git_hash,
         }, headers={"cache-control": "no-store"})
@@ -219,12 +230,11 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
             return _error(503, "busy", "The demo is busy. Please try again in a moment.", 10)
         client = request.client.host if request.client else None
         real_ips = request.headers.getlist("x-real-ip")
-        key = visitor_key(client, real_ips, settings.trusted_proxies)
+        key, allowance = visitor(request)
         if real_ips and key == visitor_key(client, [], settings.trusted_proxies) and not state["warned_untrusted_ip"]:
             # Most likely HAF_AI_UI_TRUSTED_PROXIES misses the proxy: then all visitors share one limit.
             state["warned_untrusted_ip"] = True
             log.warning("X-Real-IP ignored: peer %s is not in HAF_AI_UI_TRUSTED_PROXIES", client)
-        allowance = settings.daily_cap_usd * settings.visitor_share - limits.spent_today(key)
         if allowance <= 0:
             return _error(429, "per_day", "You have used your share of today's budget. It resets at 00:00 UTC.")
         refusal = limits.acquire(key)
@@ -235,22 +245,24 @@ def create_app(settings: Settings, asker: Asker, *, limits: VisitorLimits | None
 
         async def run(on_found: Callable[[Found], None] | None = None) -> dict[str, Any] | None:
             """The result, or None after an unexpected error. Frees the visitor's place either way."""
+            refund = False
             try:
                 address = visitor_address(client, real_ips, settings.trusted_proxies)
                 forwarded = forwarded_address(address) if settings.forward_visitor_ip and address is not None else None
                 outcome = await asker.ask(question, max_spend=allowance, visitor=forwarded, on_found=on_found,
                                           on_spend=lambda cost: limits.charge(key, cost))
+                refund = outcome.status in ("unavailable", "budget") and outcome.cost_usd == 0
             except Exception:
                 log.exception("question failed")
                 return None
             finally:
                 state["in_flight"] -= 1
-                limits.release(key)
+                limits.release(key, refund)
             # No address and no question text in the log: a short keyed hash tells visitors apart.
-            visitor = hmac.new(log_key, key.encode(), hashlib.sha256).hexdigest()[:10]
-            log.info("ask visitor=%s status=%s tools=%d cost=%.5f secs=%.1f", visitor, outcome.status,
+            visitor_id = hmac.new(log_key, key.encode(), hashlib.sha256).hexdigest()[:10]
+            log.info("ask visitor=%s status=%s tools=%d cost=%.5f secs=%.1f", visitor_id, outcome.status,
                      outcome.tool_calls, outcome.cost_usd, time.monotonic() - started)
-            return result(outcome)
+            return {**result(outcome), "questions_left": questions_left(request)}
 
         if "text/event-stream" not in request.headers.get("accept", "").lower():
             answered = await run()

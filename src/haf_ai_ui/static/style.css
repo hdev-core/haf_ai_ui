@@ -97,7 +97,7 @@ button {
   cursor: pointer;
 }
 button:hover { filter: brightness(1.08); }
-button:disabled { opacity: 0.6; cursor: progress; }
+button:disabled { opacity: 0.6; cursor: default; }
 
 /* Only where Enter sends (app.js sendOnEnter), and not beside another hint. */
 #keys { display: none; }

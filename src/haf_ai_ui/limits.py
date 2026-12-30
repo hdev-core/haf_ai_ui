@@ -25,6 +25,7 @@ class Refusal:
 @dataclass
 class _Visitor:
     recent: deque[float] = field(default_factory=deque)
+    refunded: deque[float] = field(default_factory=deque)
     day: str = ""
     day_count: int = 0
     day_spent: float = 0.0
@@ -78,6 +79,16 @@ class VisitorLimits:
         visitor.busy = True
         return None
 
+    def left(self, key: str) -> int:
+        """How many questions this visitor could ask now. Counts nothing and remembers no one."""
+        visitor = self._visitors.get(key)
+        if visitor is None:
+            return min(self.per_window, self.per_day)
+        now = self._clock()
+        recent = sum(1 for t in visitor.recent if t > now - WINDOW_S)
+        today = visitor.day_count if visitor.day == utc_day(now) else 0
+        return max(0, min(self.per_window - recent, self.per_day - today))
+
     def spent_today(self, key: str) -> float:
         visitor = self._visitors.get(key)
         return visitor.day_spent if visitor is not None and visitor.day == utc_day(self._clock()) else 0.0
@@ -88,10 +99,19 @@ class VisitorLimits:
         if visitor is not None:
             visitor.day_spent += max(0.0, cost)
 
-    def release(self, key: str) -> None:
+    def release(self, key: str, refund: bool = False) -> None:
+        """The question is finished. refund: do not count it (it failed on our side, at no cost).
+        Only so many per 10 minutes: retries while a source is down must meet a limit too."""
         visitor = self._visitors.get(key)
         if visitor is not None:
             visitor.busy = False
+            now = self._clock()
+            while visitor.refunded and visitor.refunded[0] <= now - WINDOW_S:
+                visitor.refunded.popleft()
+            if refund and len(visitor.refunded) < self.per_window:
+                visitor.refunded.append(now)
+                visitor.recent.pop()  # one question at a time: the last one counted is this one
+                visitor.day_count -= 1
 
     def _evict(self) -> None:
         # Make room for one more by forgetting the least recently seen visitors not mid-question.
