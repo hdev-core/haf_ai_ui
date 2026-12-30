@@ -903,6 +903,32 @@ const send = async (question, answer) => {
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_logo_leads_to_the_start_and_keeps_the_answers() -> None:
+    assert page("""
+globalThis.scrollTo = (x, y) => log.push(["scroll", x, y]);
+globalThis.fetch = async () => { throw new Error("offline"); };
+on["page DOMContentLoaded"]();
+const parts = ["start", "examples", "asked", "result", "found", "earlier"];
+const state = () => [parts.filter((id) => !$(id).hidden).join(" "),
+  $("ask-form").className, $("status").textContent];
+const click = (keys) => {
+  log.length = 0;
+  on["home click"]({...keys, preventDefault() { log.push("stays"); }});
+  return [...log];
+};
+answered.push({question: "one?", data: {answer: "A", sources: []}});
+showAnswer(answered[0]);
+closed = "Used up.";
+$("found").hidden = false;
+const out = [click({ctrlKey: true}), click({metaKey: true}), click({shiftKey: true})];
+$("status").className = "busy"; out.push(click({})); $("status").className = "";
+out.push(state()[0], click({}), state(), $("earlier-list").children.map((b) => b.textContent));
+print(out);
+""") == [[], [], [], [], "asked result found", ["stays", ["scroll", 0, 0]],
+             ["start examples earlier", "", "Used up."], ["one?"]]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_what_cannot_be_asked_or_copied_is_said() -> None:
     assert page("""
 (async () => {
