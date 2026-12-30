@@ -1,40 +1,63 @@
 /* Colours come from the Hive mark: its red as the accent, neutrals leaning the same way. */
 :root {
   color-scheme: light dark;
-  --fg: #241c20;
-  --muted: #675b62;
-  --bg: #f8f5f6;
+  --fg: #21171b;
+  --muted: #6a5c63;
+  --bg: #fbf8f9;
   --panel: #ffffff;
-  --tint: #fbe9ec;
-  --accent: #bd0f2d;
-  --on-accent: #ffffff;
-  --line: #e3dadf;
-  --border: #8f828a;
+  --tint: #fdeaed;
+  --accent: #c20f2f;
+  --fill: #d8112f;
+  --on-fill: #ffffff;
+  --line: #ebe2e6;
+  --border: #95878e;
+  --comb: 0.16;
+  --lift: 0 1px 2px rgb(60 10 25 / 0.05), 0 12px 32px -12px rgb(60 10 25 / 0.18);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --fg: #f0e9ec;
-    --muted: #b0a4aa;
-    --bg: #191417;
-    --panel: #231c20;
-    --tint: #41202a;
-    --accent: #ff8092;
-    --on-accent: #2b060d;
-    --line: #3a3035;
+    --fg: #f4edf0;
+    --muted: #b5a8ae;
+    --bg: #151013;
+    --panel: #20191d;
+    --tint: #40202a;
+    --accent: #ff8495;
+    --fill: #d8112f;
+    --on-fill: #ffffff;
+    --line: #362b30;
     --border: #8a7d84;
+    --comb: 0.2;
+    --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px -12px rgb(0 0 0 / 0.7);
   }
 }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+html { scroll-padding-bottom: 9rem; } /* clear of the docked question box */
+
 body {
+  position: relative;
   margin: 0;
-  font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 1rem/1.6 "Segoe UI Variable Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--fg);
   background: var(--bg);
 }
+/* A honeycomb behind the top of the page, fading out. */
+body::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 38rem;
+  opacity: var(--comb);
+  background: var(--fill);
+  mask: url("/static/comb.svg") center top, radial-gradient(60rem 30rem at 50% 2rem, #000, transparent 75%);
+  mask-composite: intersect;
+}
+/* Without masks laid over each other, the block above would be plain red. */
+@supports not (mask-composite: intersect) { body::before { display: none; } }
 
 .bar, main, #explore, footer { max-width: 64rem; margin: 0 auto; padding: 0 1.25rem; }
 
@@ -49,86 +72,120 @@ body {
 .bar h1, .brand a { display: flex; align-items: center; gap: 0.6rem; margin: 0; font-size: 1.3rem; font-weight: 750; letter-spacing: -0.01em; }
 .brand { margin: 0; }
 .brand a { color: inherit; text-decoration: none; }
-nav { display: flex; gap: 1.25rem; font-size: 0.95rem; }
+nav { display: flex; gap: 0.25rem; margin-left: -0.75rem; font-size: 0.95rem; }
+nav a { padding: 0.35rem 0.75rem; font-weight: 550; color: var(--fg); text-decoration: none; border-radius: 99px; }
+nav a:hover { background: var(--tint); }
 
-/* The column to read in; it lines up with the wider bar and links. */
-main { padding-block: 2.5rem 3.5rem; }
-main > * { max-width: 46rem; }
+main { padding-block: clamp(2rem, 8vh, 5.5rem) 4rem; }
+main > * { max-width: 46rem; margin-inline: auto; }
 
-.lede { margin: 0 0 0.5rem; font-size: clamp(1.7rem, 1.2rem + 2vw, 2.4rem); font-weight: 750; line-height: 1.15; letter-spacing: -0.025em; text-wrap: balance; }
-h2 { font-size: 1.15rem; line-height: 1.3; margin: 1.75rem 0 0.5rem; }
+#start { text-align: center; }
+.lede { margin: 0 0 0.9rem; font-size: clamp(2.1rem, 1.2rem + 4vw, 3.6rem); font-weight: 800; line-height: 1.06; letter-spacing: -0.04em; text-wrap: balance; }
+#start .muted { max-width: 34rem; margin: 0 auto; font-size: 1.05rem; text-wrap: balance; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+h2 { font-size: 1.15rem; line-height: 1.3; margin-block: 1.75rem 0.5rem; }
 .muted { color: var(--muted); font-size: 0.95rem; }
 
 a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 
-textarea:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* The question box: one panel that holds the text, the hint and the Ask button. */
+form {
+  margin-top: 2rem;
+  padding: 0.5rem 0.6rem 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: var(--lift);
 }
-
-form { margin-top: 1.75rem; }
-label { display: block; font-weight: 650; margin-bottom: 0.4rem; }
-
+form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), var(--lift); }
 textarea {
   display: block;
   width: 100%;
-  padding: 0.85rem 1rem;
+  max-height: 12rem;
+  padding: 0.6rem 0.8rem 0.3rem;
   font: inherit;
-  font-size: 1.1rem;
+  font-size: 1.15rem;
+  line-height: 1.5;
   color: inherit;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  resize: vertical;
+  background: transparent;
+  border: 0;
+  outline: none; /* the panel around it shows the focus */
+  resize: none;
+  field-sizing: content;
 }
+form .row { justify-content: flex-end; gap: 0.5rem 0.9rem; min-height: 2.75rem; margin: 0; padding-left: 0.8rem; }
+form .row .muted { font-size: 0.88rem; }
+#hint { flex: 1; }
+#ask-button { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.55rem 1.1rem 0.55rem 1.35rem; border-radius: 99px; }
+#ask-button svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+kbd { padding: 0.1rem 0.4rem; font: inherit; font-size: 0.8rem; border: 1px solid var(--line); border-radius: 5px; }
+
+/* With an answer on the page, it stays in reach at the bottom of the window, on fewer lines. */
+form.docked { position: sticky; bottom: 0.75rem; z-index: 1; display: flex; align-items: center; gap: 0.5rem; margin-top: 2.5rem; padding: 0.35rem; }
+form.docked textarea { flex: 1; min-width: 0; height: 2.75rem; padding: 0.55rem 0.9rem; font-size: 1.05rem; }
+@supports (field-sizing: content) { form.docked textarea { height: auto; } }
+form.docked .row { flex-wrap: nowrap; padding-left: 0; }
+form.docked #hint { display: none; }
+
 ::placeholder { color: var(--muted); opacity: 1; }
 
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.75rem; }
 
 button {
-  padding: 0.6rem 1.75rem;
+  padding: 0.6rem 1.4rem;
   font: inherit;
   font-weight: 650;
-  color: var(--on-accent);
-  background: var(--accent);
+  color: var(--on-fill);
+  background: var(--fill);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 99px;
   cursor: pointer;
 }
 button:hover { filter: brightness(1.08); }
 button:disabled { opacity: 0.6; cursor: default; }
 
-/* Only where Enter sends (app.js sendOnEnter), and not beside another hint. */
+/* A touch keyboard shows it on its own key; and not beside another hint. */
 #keys { display: none; }
-@media (hover: hover) and (pointer: fine) { #hint:empty ~ #keys { display: inline; } }
+@media (hover: hover) and (pointer: fine) { form:not(.docked) #hint:empty ~ #keys { display: inline; } }
 
-#examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
+#examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 0.75rem; margin-top: 1.5rem; }
 #examples button {
-  padding: 0.35rem 0.8rem;
-  font-size: 0.9rem;
-  font-weight: 400;
+  padding: 0.8rem 1.1rem 0.9rem;
+  font-weight: 450;
+  line-height: 1.4;
   text-align: left;
   color: var(--fg);
-  background: transparent;
-  border-color: var(--border);
+  background: var(--panel);
+  border-color: var(--line);
+  border-radius: 14px;
+  transition: border-color 0.15s, transform 0.15s;
 }
-#examples button:hover { background: var(--tint); filter: none; }
+#examples button:hover { border-color: var(--accent); filter: none; transform: translateY(-2px); }
+#examples span { display: block; }
+#examples span:first-child { margin-bottom: 0.15rem; font-size: 0.85rem; font-weight: 650; color: var(--accent); }
 
-button.quiet { padding: 0.4rem 1rem; font-size: 0.95rem; color: var(--fg); background: transparent; border-color: var(--border); }
+button.quiet { padding: 0.35rem 0.95rem; font-size: 0.92rem; font-weight: 550; color: var(--fg); background: var(--panel); border-color: var(--border); }
 button.quiet:hover { background: var(--tint); filter: none; }
 
+#earlier-list { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#earlier-list button { text-align: left; border-radius: 14px; overflow-wrap: anywhere; }
+
 /* The question, once asked: the answer starts right below it. */
-#asked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; max-width: none; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
-#asked h2 { margin: 0; font-size: 1.4rem; letter-spacing: -0.015em; overflow-wrap: anywhere; text-wrap: balance; }
+#asked, #earlier { max-width: none; }
+#asked h2 { margin: 0 0 0.9rem; font-size: clamp(1.45rem, 1.2rem + 1.2vw, 2rem); font-weight: 750; line-height: 1.2; letter-spacing: -0.025em; overflow-wrap: anywhere; text-wrap: balance; }
 #asked h2:focus { outline: none; }
-#asked .row { margin: 0; gap: 0.6rem; }
-main:has(> #start[hidden]) { padding-top: 1rem; }
+#asked .row { margin: 0; gap: 0.5rem; }
+main:has(> #start[hidden]) { padding-top: 1.25rem; }
+#asked:not([hidden]) ~ #status { max-width: none; }
+#asked:not([hidden]) ~ .card { margin-left: 0; }
 
-.notice { padding: 0.6rem 0.9rem; background: var(--tint); border-radius: 6px; }
+.notice { padding: 0.7rem 1.1rem; background: var(--tint); border-radius: 14px; }
 
-#status { margin: 1.25rem 0 0; }
-#status:empty { margin: 0; }
+#status { margin-top: 1.25rem; margin-bottom: 0; }
+#status:empty { margin-top: 0; }
 /* While a question is being answered: a hexagon that turns. */
 #status.busy::before {
   content: "";
@@ -142,14 +199,23 @@ main:has(> #start[hidden]) { padding-top: 1rem; }
   animation: turn 1.8s ease-in-out infinite;
 }
 @keyframes turn { to { transform: rotate(180deg); } }
-@media (prefers-reduced-motion: reduce) { #status.busy::before { animation: none; } }
+/* Lines where the answer will be. */
+#waiting { display: none; }
+#status.busy + #waiting { display: grid; gap: 0.8rem; }
+#waiting i { height: 0.85rem; background: var(--tint); border-radius: 99px; animation: breathe 1.6s ease-in-out infinite; }
+#waiting i:nth-child(2) { width: 92%; animation-delay: 0.15s; }
+#waiting i:nth-child(3) { width: 97%; animation-delay: 0.3s; }
+#waiting i:nth-child(4) { width: 55%; animation-delay: 0.45s; }
+@keyframes breathe { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 
-.card { margin-top: 1rem; padding: 1.25rem 1.5rem 1.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.card { margin-top: 1rem; padding: 1.5rem clamp(1.1rem, 4vw, 1.9rem) 1.6rem; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--lift); }
 .card h2:first-child { margin-top: 0; }
 #answer { font-size: 1.08rem; line-height: 1.7; overflow-wrap: anywhere; }
-#answer p, #answer ul { margin: 0 0 0.9rem; }
+#answer p, #answer ul, #answer ol { margin: 0 0 0.9rem; }
 #answer ul { padding-left: 1.2rem; }
-#answer li::marker { color: var(--accent); }
+#answer ol { padding-left: 1.7rem; }
+#answer li::marker { color: var(--accent); font-weight: 650; }
 #answer-heading:focus { outline: none; }
 a.cite { padding: 0.1em 0.3em; font-size: 0.78em; font-weight: 650; text-decoration: none; background: var(--tint); border-radius: 4px; }
 
@@ -158,17 +224,17 @@ a.cite { padding: 0.1em 0.3em; font-size: 0.78em; font-weight: 650; text-decorat
 #result > * { margin-top: 0; }
 #result h2:first-child { margin-top: 0; }
 @media (min-width: 60rem) {
-  main > #result { grid-template-columns: minmax(0, 1fr) 19rem; max-width: none; }
+  main > #result { grid-template-columns: minmax(0, 1fr) 20rem; max-width: none; }
 }
 
 /* Each source's number sits in a hexagon, the shape of the Hive mark. */
 .sources { list-style: none; margin: 0; padding: 0; }
-.sources li { position: relative; margin: 0; padding: 0.45rem 0.5rem 0.45rem 2.9rem; border-radius: 4px; scroll-margin-top: 1rem; overflow-wrap: anywhere; }
+.sources li { position: relative; margin: 0; padding: 0.6rem 0.75rem 0.6rem 3.1rem; border-radius: 12px; scroll-margin-top: 1rem; overflow-wrap: anywhere; }
 .sources li::before {
   content: "";
   position: absolute;
-  left: 0.4rem;
-  top: 0.45rem;
+  left: 0.6rem;
+  top: 0.6rem;
   width: 1.85rem;
   font-size: 0.8rem;
   font-weight: 650;
@@ -182,9 +248,11 @@ a.cite { padding: 0.1em 0.3em; font-size: 0.78em; font-weight: 650; text-decorat
 }
 /* What was found while the answer is written has no number yet: the answer gives it one. */
 ol.sources li::before { content: counter(list-item); }
+.sources li:hover { background: var(--panel); }
+.sources a { font-weight: 550; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
 .about { display: block; color: var(--muted); font-size: 0.88rem; line-height: 1.45; }
 .sources li:target { background: var(--tint); }
-.sources li:target::before { color: var(--on-accent); background: var(--accent); }
+.sources li:target::before { color: var(--on-fill); background: var(--fill); }
 
 #explore { padding-block: 2rem 2.5rem; border-top: 1px solid var(--line); }
 #explore summary { cursor: pointer; }
@@ -192,7 +260,8 @@ ol.sources li::before { content: counter(list-item); }
 #explore:not([open]) { padding-block: 1.25rem; }
 #explore h2 { margin: 0; font-size: 1.35rem; letter-spacing: -0.01em; }
 #explore p { margin: 0.25rem 0 1.5rem; }
-.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1.75rem 2.5rem; }
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1rem; align-items: start; }
+.groups > div { padding: 1.1rem 1.3rem 0.7rem; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; }
 .groups h3 { margin: 0 0 0.5rem; font-size: 1rem; }
 .groups ul { list-style: none; margin: 0; padding: 0; }
 .groups li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin: 0; padding: 0.4rem 0; border-top: 1px solid var(--line); }
@@ -202,8 +271,9 @@ footer { padding-block: 1.25rem 3rem; border-top: 1px solid var(--line); color: 
 footer p { margin: 0.3rem 0; }
 
 /* Connect page */
-main > h1 { margin: 0 0 0.75rem; font-size: clamp(1.7rem, 1.2rem + 2vw, 2.4rem); line-height: 1.15; letter-spacing: -0.025em; text-wrap: balance; }
+main > h1 { margin-block: 0 0.75rem; font-size: clamp(2rem, 1.2rem + 3vw, 2.9rem); font-weight: 800; line-height: 1.1; letter-spacing: -0.035em; text-wrap: balance; }
 main > h2 { margin-top: 2.25rem; }
+main > p, main > ol, main > ul { margin-block: 0 1rem; }
 code { font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; padding: 0.1rem 0.3rem; background: var(--panel); border-radius: 4px; overflow-wrap: anywhere; }
-.copy-row code { padding: 0.6rem 0.9rem; border: 1px solid var(--border); border-radius: 6px; }
+.copy-row code { padding: 0.7rem 1.1rem; border: 1px solid var(--border); border-radius: 14px; }
 main li { margin-bottom: 0.4rem; }

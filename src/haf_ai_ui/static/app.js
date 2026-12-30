@@ -5,6 +5,8 @@
 
 const $ = (id) => document.getElementById(id);
 let config = null;
+const answered = []; // this visit's {question, data}, kept in this page only
+let current = null; // the one of them on the page
 let closed = false; // no question can be sent until the page is loaded again
 
 function setStatus(text) {
@@ -61,28 +63,32 @@ function renderLine(line, cited) {
   return parts;
 }
 
-// Paragraphs, and lists of the lines that start with "- ". Nothing else is markup.
+// Paragraphs, and lists of the lines that start with "- " or a number. Nothing else is markup.
 function renderAnswer(text, cited) {
   const box = $("answer");
   box.replaceChildren();
   let block = null;
-  let inList = false;
+  let blockTag = "";
   for (const line of text.split("\n")) {
     if (!line.trim()) {
-      if (!inList) block = null; // a list goes on over a blank line, a paragraph does not
+      if (blockTag === "p") block = null; // a list goes on over a blank line, a paragraph does not
       continue;
     }
-    const item = /^[-*•]\s+(.+)$/.exec(line);
-    if (!block || inList !== Boolean(item)) {
-      inList = Boolean(item);
-      block = document.createElement(inList ? "ul" : "p");
+    // "- 1. name" is one item of a ranking, not a bullet and a number.
+    const ranked = /^(?:[-*•]\s+)?(\d{1,2})[.)]\s+(.+)$/.exec(line);
+    const item = ranked || /^[-*•]\s+()(.+)$/.exec(line);
+    const tag = ranked ? "ol" : item ? "ul" : "p";
+    if (!block || blockTag !== tag) {
+      blockTag = tag;
+      block = document.createElement(tag);
       box.append(block);
-    } else if (!inList) {
+    } else if (!item) {
       block.append(document.createElement("br"));
     }
     if (item) {
       const li = document.createElement("li");
-      li.append(...renderLine(item[1], cited));
+      if (ranked) li.value = Number(ranked[1]);
+      li.append(...renderLine(item[2], cited));
       block.append(li);
     } else {
       block.append(...renderLine(line, cited));
@@ -190,10 +196,42 @@ async function loadConfig() {
   $("ask-button").disabled = false;
 }
 
-// While a question is answered, and after, it stands on one line in place of the form.
-function showForm(shown) {
+// Once a question is asked, it stands on one line in place of the headline and the examples.
+function showStart(shown) {
   $("start").hidden = $("examples").hidden = !shown;
   $("asked").hidden = shown;
+}
+
+// The answers this visit got, except the one on the page: reading one again costs no question.
+function showEarlier() {
+  const others = answered.filter((entry) => entry !== current);
+  $("earlier-list").replaceChildren(...others.map((entry) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = entry.question;
+    button.addEventListener("click", () => {
+      showAnswer(entry);
+      setStatus("");
+      $("asked-question").focus();
+    });
+    return button;
+  }));
+  $("earlier").hidden = !others.length;
+}
+
+function showAnswer(entry) {
+  current = entry;
+  const cited = renderSources(entry.data.sources, "sources");
+  renderAnswer(entry.data.answer, cited);
+  $("asked-question").textContent = entry.question;
+  showStart(false);
+  $("result").hidden = $("actions").hidden = false;
+  $("found").hidden = true;
+  $("ask-form").className = "docked"; // stays in reach at the bottom of the window
+  $("question").placeholder = "Ask another question";
+  showEarlier();
+  return cited.size;
 }
 
 async function ask(event) {
@@ -206,13 +244,12 @@ async function ask(event) {
   const button = $("ask-button");
   button.disabled = true;
   $("status").className = "busy";
-  $("result").hidden = $("found").hidden = true;
+  for (const id of ["result", "found", "earlier", "actions", "ask-form"]) $(id).hidden = true;
   let keepFound = false;
-  $("ask-another").hidden = $("copy-link").hidden = true;
   setHint("");
   setStatus("Searching Hive…");
   $("asked-question").textContent = question;
-  showForm(false);
+  showStart(false);
   $("asked-question").focus();
   try {
     const r = await fetch("/api/ask", {
@@ -243,10 +280,9 @@ async function ask(event) {
       $("found-heading").textContent = "Found, but not an answer";
       return;
     }
-    const cited = renderSources(data.sources || [], "sources");
-    renderAnswer(data.answer, cited);
-    $("result").hidden = false;
-    const n = cited.size;
+    const entry = { question, data };
+    answered.push(entry);
+    const n = showAnswer(entry);
     setStatus("Answer ready, with " + n + (n === 1 ? " source. " : " sources. ") + leftText(data.questions_left));
     $("answer-heading").focus();
   } catch {
@@ -255,12 +291,16 @@ async function ask(event) {
     if (!keepFound) $("found").hidden = true;
     $("status").className = "";
     button.disabled = closed;
+    $("ask-form").hidden = false;
     if ($("result").hidden) {
-      showForm(true); // no answer: the question is there to change or send again
+      $("ask-form").className = "";
+      current = null;
+      showEarlier();
+      showStart(true); // no answer: the question is there to change or send again
       (closed ? $("question") : button).focus();
     } else {
-      $("ask-another").hidden = false;
-      $("copy-link").hidden = !(navigator.clipboard && window.isSecureContext);
+      $("question").value = "";
+      updateCount();
     }
   }
 }
@@ -282,24 +322,25 @@ function fillQuestion(text) {
   $("question").focus();
 }
 
-// Back to the form. The last question stays in the box, selected: typing replaces it.
-function askAnother() {
-  $("result").hidden = true;
-  setStatus(""); // the number left may have grown since the answer
-  showForm(true);
-  $("question").focus();
-  $("question").select();
+async function copy(text, done) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus(done);
+  } catch {
+    setStatus("Could not copy.");
+  }
 }
 
 // The question goes after the #, which browsers do not send to any server.
-async function copyLink() {
-  try {
-    await navigator.clipboard.writeText(
-      location.origin + "/#q=" + encodeURIComponent($("asked-question").textContent));
-    setStatus("Link copied. It opens this page with the question filled in, not yet asked.");
-  } catch {
-    setStatus("Could not copy the link.");
-  }
+function copyLink() {
+  return copy(location.origin + "/#q=" + encodeURIComponent($("asked-question").textContent),
+    "Link copied. It opens this page with the question filled in, not yet asked.");
+}
+
+function copyAnswer() {
+  const { question, data } = current;
+  const sources = data.sources.map((s) => "[" + s.n + "] " + s.title + (safeLink(s.link) ? " " + s.link : ""));
+  return copy([question, data.answer, sources.join("\n")].join("\n\n"), "Answer copied, with its sources.");
 }
 
 function followHash() {
@@ -315,14 +356,12 @@ function followHash() {
   // Used once: Back must not bring it again, over an answer or a changed question.
   history.replaceState(null, "", location.pathname + location.search);
   if (!question || $("status").className === "busy") return;
-  if (!$("asked").hidden) askAnother();
   fillQuestion(question);
 }
 
-// Enter sends where there is a real keyboard; on a touch keyboard it stays a new line.
+// Enter sends, on a touch keyboard too (its key says so); Shift + Enter starts a new line.
 function sendOnEnter(event) {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-  if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
   event.preventDefault();
   // Not while the key is held down: it may be from the page before, which opened a shared link.
   if (!event.repeat && !$("ask-button").disabled) $("ask-form").requestSubmit();
@@ -336,10 +375,13 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("question").addEventListener("keydown", sendOnEnter);
   $("examples").addEventListener("click", (event) => {
-    if (event.target.tagName === "BUTTON") fillQuestion(event.target.textContent);
+    const example = event.target.closest("button");
+    if (example) fillQuestion(example.lastElementChild.textContent);
   });
-  $("ask-another").addEventListener("click", askAnother);
+  $("edit").addEventListener("click", () => fillQuestion($("asked-question").textContent));
   $("copy-link").addEventListener("click", copyLink);
+  $("copy-answer").addEventListener("click", copyAnswer);
+  $("copy-link").hidden = $("copy-answer").hidden = !(navigator.clipboard && window.isSecureContext);
   // On a phone the list is longer than the rest of the page.
   if (matchMedia("(max-width: 36rem)").matches) $("explore").open = false;
   // The link in the header opens it each time, also when the address already ends in #explore.

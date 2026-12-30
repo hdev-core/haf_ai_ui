@@ -239,9 +239,11 @@ console.log(JSON.stringify([show($("answer").kids[0]), $("sources").kids.map((li
     ("- a\n\n- b\n\nEnd.", ["ul(li(a)|li(b))", "p(End.)"]),
     ("* a [1]\n• b", ["ul(li(a |<[1] x _blank>|)|li(b))"]),
     ("-5 HP\n- \n-- x", ["p(-5 HP|br()|- |br()|-- x)"]),
+    ("Top:\n- 1. a [1]\n- 2. b\n\n3) c", ["p(Top:)", "ol(li(a |<[1] x _blank>|)|li(b)|li(c))"]),
+    ("- a\n1. b\n- 3.5 HBD\n2026. x", ["ul(li(a))", "ol(li(b))", "ul(li(3.5 HBD))", "p(2026. x)"]),
     ("- <img src=x onerror=alert(1)>\n<b>x</b>", ["ul(li(<img src=x onerror=alert(1)>))", "p(<b>x</b>)"]),
 ])
-def test_only_dashes_make_a_list(text: str, shown: list[str]) -> None:
+def test_only_dashes_and_numbers_make_a_list(text: str, shown: list[str]) -> None:
     assert render(f"""
 renderAnswer({json.dumps(text)}, new Map([[1, {{n: 1, title: "A post", author: "alice", link: "x"}}]]));
 console.log(JSON.stringify($("answer").kids.map(show)));
@@ -631,7 +633,9 @@ def test_the_page_lists_what_was_found_until_the_end(ending: str, status: str, h
     kept = '"no_answer"' in ending
     log, said, found_hidden, is_hidden, cls, disabled, start_hidden = page("""
 const state = () => [$("status").textContent, $("found").hidden, $("result").hidden, $("status").className];
-renderSources = (s, list) => { queueMicrotask(() => log.push([list, s.length, ...state()])); return new Set(s); };
+renderSources = (s, list) => {
+  if (!s.length) return new Set();
+  queueMicrotask(() => log.push([list, s.length, ...state()])); return new Set(s); };
 renderAnswer = (text) => log.push([text]);
 answerWith('data: {"found": [1, 2]}\\n\\n' + (ENDING ? "data: " + ENDING + "\\n\\n" : ""));
 ask(submit).then(() => print([log, ...state(), $("ask-button").disabled, $("start").hidden]));
@@ -722,19 +726,20 @@ def page(script: str, **values: Any) -> Any:
 
 PAGE_STUB = """
 const els = {}, log = [], submit = {preventDefault() {}}, on = {};
-let keyboard = true;
 const listen = (id) => (type, f) => { on[id + " " + type] = f; };
 globalThis.document = {addEventListener: listen("page"), querySelector: () => $("explore-link"),
+  createElement: () => ({append() {}, addEventListener(type, f) { this[type] = f; }}),
   getElementById: (id) => els[id] ??= {
   id, addEventListener: listen(id), hidden: ["result", "asked", "found"].includes(id),
   value: "a question", textContent: "", className: "",
-  focus() { log.push("focus " + id); }, select() { log.push("select " + id); },
+  children: [], append() {}, replaceChildren(...kids) { this.children = kids; },
+  focus() { log.push("focus " + id); },
   requestSubmit() { log.push("submit"); }}};
 globalThis.location = {origin: "https://ask.example", pathname: "/", search: "", hash: ""};
 globalThis.history = {replaceState(state, title, url) { location.hash = new URL(url, location.origin).hash; }};
 globalThis.window = {isSecureContext: true, addEventListener: listen("window")};
 Object.defineProperty(globalThis, "navigator", {value: {clipboard: {writeText: async (t) => log.push(t)}}});
-globalThis.matchMedia = () => ({matches: keyboard});
+globalThis.matchMedia = () => ({matches: true});
 const print = (v) => console.log(JSON.stringify(v));
 const answerWith = (text) => { globalThis.fetch = async () => new Response(new ReadableStream({start(c) {
   for (const b of new TextEncoder().encode(text)) c.enqueue(new Uint8Array([b]));  // split inside characters, events
@@ -780,16 +785,15 @@ $("status").className = "busy"; location.hash = "#q=other"; followHash(); print(
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
-def test_enter_sends_only_from_a_real_keyboard() -> None:
+def test_enter_sends() -> None:
     assert page("""
 const press = (e) => sendOnEnter({key: "Enter", ...e, preventDefault() { log.push("no new line"); }});
 const tried = (e) => { log.length = 0; press(e); return [...log]; };
 const out = [tried({}), tried({shiftKey: true}), tried({isComposing: true}), tried({keyCode: 229}), tried({key: "a"}),
   tried({repeat: true})];
 $("ask-button").disabled = true; out.push(tried({}));
-$("ask-button").disabled = keyboard = false; out.push(tried({}));
 print(out);
-""") == [["no new line", "submit"], [], [], [], [], ["no new line"], ["no new line"], []]
+""") == [["no new line", "submit"], [], [], [], [], ["no new line"], ["no new line"]]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -800,10 +804,8 @@ def test_the_page_is_wired_from_a_shared_link_to_the_next_question() -> None:
     answer = {"status": "ok", "answer": "Yes [1].", "questions_left": 4, "sources": [
         {"n": 1, "title": "T", "author": "a", "link": "https://f.example/@a/b", "date": "", "community": ""}]}
     assert page("""
-Object.assign(document, {createElement: () => ({append() {}})});
-for (const id of ["answer", "sources", "found-list"]) Object.assign($(id), {replaceChildren() {}, append() {}});
-const seen = [], see = () => seen.push(["start", "examples", "asked", "result", "ask-another", "copy-link"]
-  .filter((id) => !$(id).hidden));
+const seen = [], see = () => seen.push(["start", "examples", "asked", "result", "actions", "ask-form"]
+  .filter((id) => !$(id).hidden).join(" ") + " | " + $("question").value);
 const go = (hash) => { location.hash = hash; on["window hashchange"](); };
 (async () => {
   $("explore").open = true;
@@ -820,33 +822,53 @@ const go = (hash) => { location.hash = hash; on["window hashchange"](); };
   see();
   go("#sources-1"); go("");
   see();
-  on["ask-another click"]();
+  on["edit click"]();
   see();
-  on["examples click"]({target: {tagName: "BUTTON", textContent: "an example"}});
+  on["examples click"]({target: {closest: () => ({lastElementChild: {textContent: "an example"}})}});
+  on["examples click"]({target: {closest: () => null}});  // between two examples
   out.push($("question").value, $("hint").textContent.slice(0, 9));
   on["question input"]();
   out.push($("hint").textContent);
-  $("asked").hidden = $("result").hidden = false;
   go("#q=second");
   out.push($("question").value, $("result").hidden);
   on["explore-link click"]();
-  out.push($("explore").open, "question keydown" in on, "copy-link click" in on);
+  out.push($("explore").open, "question keydown" in on, "copy-link click" in on, "copy-answer click" in on);
   print([out, seen]);
 })();
 """, CONFIG=config, ANSWER=answer) == [
-        ["first", "", False, False, "an example", "Press Ask", "", "second", True, True, True, True],
-        [["asked"], *[["asked", "result", "ask-another", "copy-link"]] * 2,
-         ["start", "examples", "ask-another", "copy-link"]],
+        ["first", "", False, False, "an example", "Press Ask", "", "second", False, True, True, True, True],
+        ["asked | first", *["asked result actions ask-form | "] * 2, "asked result actions ask-form | first"],
     ]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
-def test_ask_another_keeps_the_question_ready_to_change() -> None:
+def test_earlier_answers_can_be_read_again_and_copied() -> None:
+    config = {"frontend": {"name": "F", "url": "https://f.example"}, "reports": ""}
     assert page("""
-$("result").hidden = $("asked").hidden = false; $("start").hidden = true;
-askAnother();
-print([$("result").hidden, $("asked").hidden, $("start").hidden, $("question").value, log]);
-""") == [True, True, False, "a question", ["focus question", "select question"]]
+config = CONFIG;
+const say = (reply) => answerWith("data: " + JSON.stringify(reply) + "\\n\\n");
+const reply = (n) => ({status: "ok", answer: "Answer " + n + " [1].", sources: [
+  {n: 1, title: "T" + n, author: "a", link: "https://f.example/@a/" + n}, {n: 2, title: "R", author: "", link: ""}]});
+const earlier = () => [$("earlier").hidden, ...$("earlier-list").children.map((b) => b.textContent)];
+const send = async (question, answer) => {
+  say(answer);
+  $("question").value = question;
+  await ask(submit);
+  return earlier();
+};
+(async () => {
+  const out = [await send("one?", reply(1)), await send("two?", reply(2)),
+    await send("lost?", {status: "no_answer", answer: "No."})];
+  $("earlier-list").children[0].click();
+  out.push($("asked-question").textContent, $("result").hidden, earlier());
+  log.length = 0;
+  await copyAnswer();
+  print([...out, log]);
+})();
+""", CONFIG=config) == [
+        [True], [False, "one?"], [False, "one?", "two?"], "one?", False, [False, "two?"],
+        ["one?\n\nAnswer 1 [1].\n\n[1] T1 https://f.example/@a/1\n[2] R"],
+    ]
 
 
 def test_the_examples_never_name_an_app_and_both_pages_have_a_preview() -> None:
