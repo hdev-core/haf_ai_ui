@@ -5,14 +5,14 @@
 
 const $ = (id) => document.getElementById(id);
 let config = null;
-let questionsLeft = Infinity;
+let closed = false; // no question can be sent until the page is loaded again
 
 function setStatus(text) {
   $("status").textContent = text.trim();
 }
 
 // Only when few are left. "For now": the 10-minute limit refills within minutes.
-function leftText() {
+function leftText(questionsLeft) {
   if (!(questionsLeft <= 2)) return ""; // or not known
   return (questionsLeft || "No") + (questionsLeft === 1 ? " question" : " questions") + " left for now.";
 }
@@ -157,6 +157,12 @@ function waitText(seconds) {
   return " Try again in " + Math.ceil(seconds / 3600) + " hours.";
 }
 
+function stopAsking(text) {
+  closed = true;
+  setHint("");
+  setStatus(text);
+}
+
 async function loadConfig() {
   try {
     const r = await fetch("/api/config", { headers: { Accept: "application/json" } });
@@ -165,7 +171,7 @@ async function loadConfig() {
     config = null;
   }
   if (!config) {
-    setStatus("The demo is not reachable right now. Reload the page to try again.");
+    stopAsking("The demo is not reachable right now. Reload the page to try again.");
     return;
   }
   $("links-on").textContent = "Source links open on " + config.frontend.name + "; a report opens as raw data from the node.";
@@ -177,11 +183,10 @@ async function loadConfig() {
     $("mode").hidden = false;
   }
   if (!config.budget_left) {
-    setStatus("The demo's daily budget is used up. It resets at 00:00 UTC.");
+    stopAsking("The demo's daily budget is used up. It resets at 00:00 UTC.");
     return;
   }
-  questionsLeft = config.questions_left;
-  setStatus(leftText());
+  setStatus(leftText(config.questions_left));
   $("ask-button").disabled = false;
 }
 
@@ -226,12 +231,13 @@ async function ask(event) {
     }
     if (!data || data.error) {
       const error = data && data.error;
+      closed = Boolean(error) && error.code === "budget";
       setStatus(error ? error.message + waitText(error.retry_after_s) : "Something went wrong. Please try again.");
       return;
     }
-    questionsLeft = data.questions_left;
     if (data.status !== "ok") {
-      setStatus(data.answer + " " + leftText());
+      closed = data.status === "budget";
+      setStatus(data.answer + " " + (closed ? "" : leftText(data.questions_left)));
       // What was found is still worth a look, unless the model refused the question.
       keepFound = data.status !== "refused";
       $("found-heading").textContent = "Found, but not an answer";
@@ -241,17 +247,17 @@ async function ask(event) {
     renderAnswer(data.answer, cited);
     $("result").hidden = false;
     const n = cited.size;
-    setStatus("Answer ready, with " + n + (n === 1 ? " source. " : " sources. ") + leftText());
+    setStatus("Answer ready, with " + n + (n === 1 ? " source. " : " sources. ") + leftText(data.questions_left));
     $("answer-heading").focus();
   } catch {
     setStatus("The demo is not reachable right now.");
   } finally {
     if (!keepFound) $("found").hidden = true;
     $("status").className = "";
-    button.disabled = false;
+    button.disabled = closed;
     if ($("result").hidden) {
       showForm(true); // no answer: the question is there to change or send again
-      button.focus();
+      (closed ? $("question") : button).focus();
     } else {
       $("ask-another").hidden = false;
       $("copy-link").hidden = !(navigator.clipboard && window.isSecureContext);
@@ -272,14 +278,14 @@ function updateCount() {
 function fillQuestion(text) {
   $("question").value = text.slice(0, 500);
   updateCount();
-  setHint("Press Ask to send it. It uses one question.");
+  if (!closed) setHint("Press Ask to send it. It uses one question.");
   $("question").focus();
 }
 
 // Back to the form. The last question stays in the box, selected: typing replaces it.
 function askAnother() {
   $("result").hidden = true;
-  setStatus(leftText());
+  setStatus(""); // the number left may have grown since the answer
   showForm(true);
   $("question").focus();
   $("question").select();
