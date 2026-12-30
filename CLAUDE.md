@@ -23,7 +23,7 @@ src/haf_ai_ui/
   limits.py    per-visitor limits, visitor identity (trusted X-Real-IP, IPv6 /64)
   pricing.py   list prices and the models that take server-side fallbacks
   config.py    Settings from HAF_AI_UI_* variables
-  static/      index.html, app.js, style.css (no inline script: the CSP forbids it)
+  static/      index.html, app.js, connect.js, style.css (no inline script: the CSP forbids it)
 tests/         pytest, offline; fixtures/ are HAF AI responses recorded from testapi
 ```
 

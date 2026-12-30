@@ -301,14 +301,13 @@ def test_connect_page_shows_the_hafai_address_and_is_linked() -> None:
     assert r.headers["content-security-policy"].startswith("default-src 'none'")
     assert "<script>" not in r.text and "onclick" not in r.text
     assert r.headers["cache-control"] == "no-cache"
-    # connect.js needs its script tag and these ids; the button stays hidden until the script shows it.
+    # connect.js needs its script tag and these ids; the buttons stay hidden until the script shows them.
     assert '<script src="/static/connect.js" defer></script>' in r.text
-    assert '<button type="button" id="copy-button" hidden>' in r.text
+    copied = re.findall(r'<button type="button" data-copy="([a-z-]+)" aria-label="[^"]+" hidden>', r.text)
+    assert copied == ["mcp-url", "cli-command"] and all(f'<code id="{i}">' in r.text for i in copied)
     assert 'id="copy-status"' in r.text
     js = c.get("/static/connect.js")
-    assert js.status_code == 200
-    for element_id in ("copy-button", "copy-status", "mcp-url"):
-        assert f'getElementById("{element_id}")' in js.text and f'id="{element_id}"' in r.text
+    assert js.status_code == 200 and 'getElementById("copy-status")' in js.text
     assert c.get("/static/connect.html").status_code == 404  # the template is not served raw
     assert 'href="/connect"' in c.get("/").text
 
@@ -623,27 +622,110 @@ async def test_a_visitor_who_leaves_is_released_and_charged_what_it_cost() -> No
     ("", "Something went wrong. Please try again.", True),  # cut off
 ])
 def test_the_page_lists_what_was_found_until_the_end(ending: str, status: str, hidden: bool) -> None:
-    script = (STATIC / "app.js").read_text(encoding="utf-8").split('document.addEventListener("DOMContentLoaded"')[0]
-    probe = """
-const els = {}, log = [];
-globalThis.document = {getElementById: (id) => els[id] ??= { hidden: id === "result", value: "a question", focus() {}}};
-""" + script + """
-const state = () => [$("status").textContent, $("found").hidden, $("result").hidden, $("ask-form").ariaBusy];
+    log, said, found_hidden, is_hidden, cls, disabled, start_hidden = page("""
+const state = () => [$("status").textContent, $("found").hidden, $("result").hidden, $("status").className];
 renderSources = (s, list) => { queueMicrotask(() => log.push([list, s.length, ...state()])); return new Set(s); };
 renderAnswer = (text) => log.push([text]);
-$("found").hidden = true;
-const bytes = new TextEncoder().encode('data: {"found": [1, 2]}\\n\\n' +
-  (ENDING ? "data: " + ENDING + "\\n\\n" : ""));
-globalThis.fetch = async () => new Response(new ReadableStream({start(c) {
-  for (const b of bytes) c.enqueue(new Uint8Array([b]));  // split inside characters and events
-  c.close();
-}}));
-ask({preventDefault() {}}).then(() => console.log(JSON.stringify(
-  [log, ...state(), $("ask-button").disabled])));
-"""
-    probe = f"const ENDING = {json.dumps(ending)};" + probe.replace('"use strict";', "")
-    done = subprocess.run(["node", "-e", probe], capture_output=True, text=True, encoding="utf-8", check=True)
-    log, said, found_hidden, is_hidden, busy, disabled = json.loads(done.stdout)
-    assert log[0] == ["found-list", 2, "Found 2 sources. Working on the answer…", False, True, "true"]
+answerWith('data: {"found": [1, 2]}\\n\\n' + (ENDING ? "data: " + ENDING + "\\n\\n" : ""));
+ask(submit).then(() => print([log, ...state(), $("ask-button").disabled, $("start").hidden]));
+""", ENDING=ending)
+    assert log[0] == "focus asked-question" and ("focus ask-button" if hidden else "focus answer-heading") in log
+    assert log[1] == ["found-list", 2, "Found 2 sources. Working on the answer…", False, True, "busy"]
     assert (["A [1]. B é."] in log) is not hidden
-    assert (said, found_hidden, is_hidden, busy, disabled) == (status, True, hidden, "false", False)
+    assert (said, found_hidden, is_hidden, cls, disabled) == (status, True, hidden, "", False)
+    assert start_hidden is not hidden  # without an answer the form is back, with the question in it
+
+
+def page(script: str, **values: Any) -> Any:
+    """Runs the whole app.js on stand-in elements, then `script`; what it prints, from JSON."""
+    source = (STATIC / "app.js").read_text(encoding="utf-8").replace('"use strict";', "")
+    done = subprocess.run(["node", "-e", "\n".join([
+        *(f"const {k} = {json.dumps(v)};" for k, v in values.items()), PAGE_STUB, source, script,
+    ])], capture_output=True, text=True, encoding="utf-8", check=True)
+    return json.loads(done.stdout)
+
+
+PAGE_STUB = """
+const els = {}, log = [], submit = {preventDefault() {}};
+let keyboard = true;
+globalThis.document = {addEventListener() {}, getElementById: (id) => els[id] ??= {
+  id, hidden: ["result", "asked", "found"].includes(id), value: "a question", textContent: "", className: "",
+  focus() { log.push("focus " + id); }, select() { log.push("select " + id); },
+  requestSubmit() { log.push("submit"); }}};
+globalThis.location = {origin: "https://ask.example", hash: ""};
+globalThis.window = {isSecureContext: true};
+Object.defineProperty(globalThis, "navigator", {value: {clipboard: {writeText: async (t) => log.push(t)}}});
+globalThis.matchMedia = () => ({matches: keyboard});
+const print = (v) => console.log(JSON.stringify(v));
+const answerWith = (text) => { globalThis.fetch = async () => new Response(new ReadableStream({start(c) {
+  for (const b of new TextEncoder().encode(text)) c.enqueue(new Uint8Array([b]));  // split inside characters, events
+  c.close();
+}})); };
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_shared_link_fills_the_box_and_never_asks() -> None:
+    question = "What is 100% APR & \"HBD\"? é #1"
+    link, shown, hint, log = page("""
+globalThis.fetch = () => log.push("ASKED");
+$("asked-question").textContent = QUESTION;
+copyLink().then(() => {
+  const link = log.pop();
+  location.hash = new URL(link).hash;
+  followHash();
+  print([link, $("question").value, $("hint").textContent, log]);
+});
+""", QUESTION=question)
+    assert link.startswith("https://ask.example/#q=What%20is") and "?" not in link
+    assert (shown, log) == (question, ["focus question"]) and hint.startswith("Press Ask")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize(("hash_", "value"), [
+    ("#q=%", "a question"), ("#q=%20", "a question"), ("#explore", "a question"), ("", "a question"),
+    ("#q=" + "x" * 900, "x" * 500), ("#q=%3Cimg%20src%3Dx%3E", "<img src=x>"),
+])
+def test_an_odd_link_does_no_harm(hash_: str, value: str) -> None:
+    assert page("""
+location.hash = HASH; followHash(); print([$("question").value, Boolean($("explore").open)]);
+""", HASH=hash_) == [value, hash_ == "#explore"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_link_opened_while_a_question_is_answered_changes_nothing() -> None:
+    assert page("""
+$("status").className = "busy"; location.hash = "#q=other"; followHash(); print([$("question").value, log]);
+""") == ["a question", []]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_enter_sends_only_from_a_real_keyboard() -> None:
+    assert page("""
+const press = (e) => sendOnEnter({key: "Enter", ...e, preventDefault() { log.push("no new line"); }});
+const tried = (e) => { log.length = 0; press(e); return [...log]; };
+const out = [tried({}), tried({shiftKey: true}), tried({isComposing: true}), tried({keyCode: 229}), tried({key: "a"})];
+$("ask-button").disabled = true; out.push(tried({}));
+$("ask-button").disabled = keyboard = false; out.push(tried({}));
+print(out);
+""") == [["no new line", "submit"], [], [], [], [], ["no new line"], []]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_ask_another_keeps_the_question_ready_to_change() -> None:
+    assert page("""
+$("result").hidden = $("asked").hidden = false; $("start").hidden = true;
+askAnother();
+print([$("result").hidden, $("asked").hidden, $("start").hidden, $("question").value, log]);
+""") == [True, True, False, "a question", ["focus question", "select question"]]
+
+
+def test_the_examples_never_name_an_app_and_both_pages_have_a_preview() -> None:
+    c = client()
+    examples = re.search(r'id="examples".*?</div>', c.get("/").text, re.S)
+    assert examples and examples.group(0).count("<button") == 4
+    explored = re.findall(r'noreferrer">([^<]+)</a> <span>', c.get("/").text)
+    assert len(explored) > 10
+    assert not [name for name in explored if name not in ("HAF", "Hive") and name in examples.group(0)]
+    meta = r'<meta (?:name="description"|property="og:(?:title|description|type)") content="[^"{]+">'
+    assert [len(re.findall(meta, c.get(path).text)) for path in ("/", "/connect")] == [4, 4]
