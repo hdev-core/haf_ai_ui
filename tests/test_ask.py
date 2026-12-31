@@ -326,7 +326,16 @@ def test_the_report_descriptions_name_every_choice_haf_ai_offers() -> None:
         assert len(choices) >= 3 and all(f"'{c}'" in TOOL_DESCRIPTIONS[tool] for c in choices), (tool, argument)
 
 
+def test_the_stake_moves_description_keeps_the_model_from_wrong_conclusions() -> None:
+    said = TOOL_DESCRIPTIONS["stake_moves"]
+    for part in ("default the last 7 days", "runs for 13 weeks", "earlier ones are not seen",
+                 "never conclude from it that an account moved nothing", "witnesses_voted_now lacks that witness",
+                 "still being prepared", "do not call it again"):
+        assert part in said
+
+
 def test_the_prompt_covers_reports() -> None:
+    assert "expired votes, large stake moves, activity" in SYSTEM_PROMPT
     assert "Do not compare a period marked partial with a whole one" in SYSTEM_PROMPT
     assert "do not add up unique accounts" in SYSTEM_PROMPT
     assert "which witness or proposal to vote for, or whether one deserves support" in SYSTEM_PROMPT

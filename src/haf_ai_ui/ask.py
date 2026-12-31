@@ -136,10 +136,14 @@ TOOL_DESCRIPTIONS = {
     "stake_moves": (
         "Report on the largest moves of Hive Power over all accounts in the last 30 days, largest first, one "
         "source. kind: 'matured' (power-ups that began to count in witness and proposal votes, 30 days after "
-        "they were made), 'power_up' (made in the range) or 'power_down' (started in it, and whether since "
-        "stopped). Each has the account, when, HP, its own HP now and the proxy that votes with it. Use it for "
-        "who a large stakeholder was, and with witnesses for whose stake moved a witness's votes. since/until: "
-        "dates like 2026-09-30, until included; default the last 7 days. limit: up to 20."
+        "they were made, with the witnesses this stake votes for today), 'power_up' (made in the range) or "
+        "'power_down' (started in it, and whether since stopped; it runs for 13 weeks, so for who is powering "
+        "down now set since to 29 days ago, and say that earlier ones are not seen). Each has the account, when, "
+        "HP, its own HP now and the proxy it votes through. Use it for who a large stakeholder was. Only the "
+        "largest are listed: never conclude from it that an account moved nothing, or that a witness's votes "
+        "changed because of an account whose witnesses_voted_now lacks that witness. since/until: dates like "
+        "2026-09-30, until included; default the last 7 days. limit: up to 20. If it is busy, say that this "
+        "report is still being prepared and to ask again in some minutes; do not call it again."
     ),
     "network_stats": (
         "Report on Hive over time, one source. report: 'active_accounts', 'votes' (on posts and comments), "
