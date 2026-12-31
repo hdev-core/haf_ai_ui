@@ -26,7 +26,7 @@ function safeLink(href) {
   if (href.startsWith(community) && /^hive-\d{1,10}$/.test(href.slice(community.length))) return href;
   // The path of a raw report: sources.py REPORT_LINK_RE has the same.
   const report =
-    /^\/(?:hafbe-api|haf-stats-api)(?:\/[a-z0-9][a-z0-9.-]{0,40}){1,5}(?:\?[A-Za-z0-9=&%+._-]{1,300})?$/;
+    /^\/(?:hafbe-api|haf-stats-api|hafah-api)(?:\/[a-z0-9][a-z0-9.-]{0,40}){1,5}(?:\?[A-Za-z0-9=&%+._-]{1,300})?$/;
   if (href.startsWith(config.reports + "/") && report.test(href.slice(config.reports.length))) return href;
   const bases = [frontend + "/@"];
   if (config.resolver) bases.push(config.resolver.replace(/\/+$/, "") + "/go/@");

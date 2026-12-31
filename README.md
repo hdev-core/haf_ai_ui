@@ -76,7 +76,7 @@ searches HAF AI with the question and lists the posts it found, cited the same w
 would be. Everything around the model (tools, sources, citations, limits, the page) is real.
 
 Account profiles, communities, reports, and an account's comments and replies need a HAF AI that offers
-`get_account`, `communities`, `witnesses`, `proposals`, `network_stats`, `expired_votes` and the `sort` of `get_account_posts`. With an older one the page
+`get_account`, `communities`, `witnesses`, `proposals`, `network_stats`, `expired_votes`, `stake_moves` and the `sort` of `get_account_posts`. With an older one the page
 works without them, so upgrade HAF AI first.
 
 ## Run it with Claude

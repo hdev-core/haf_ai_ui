@@ -162,10 +162,10 @@ REPORTS = "https://node.example"
 REPORT_LINKS = [
     "/hafbe-api/witnesses/gtg", "/hafbe-api/witnesses/a.b-c1", "/hafbe-api/proposals?status=active&page-size=20",
     "/haf-stats-api/network/vote-stats?from_date=2026-12-01&to_date=2026-12-28&granularity=day",
-    "/hafbe-api/hbd/status?from-block=2026-12-26+00%3A00%3A00",
+    "/hafbe-api/hbd/status?from-block=2026-12-26+00%3A00%3A00", "/hafah-api/blocks/112992274/operations",
 ]
 NOT_REPORT_LINKS = [
-    "/hafbe-api", "/hafbe-api/", "/hafah-api/accounts", "/hafbe-api/../admin",
+    "/hafbe-api", "/hafbe-api/", "/balance-api/accounts", "/hafbe-api/../admin",
     "/hafbe-api/x/../../admin", "//evil.example",
     "/hafbe-api/%2e%2e/admin", "/hafbe-api/x?a=<b>", "/hafbe-api/x#y", "/hafbe-api/x\n", ".evil.example/hafbe-api/x",
     "@evil.example/hafbe-api/x", "/hafbe-api/x?u=https://evil.example",
