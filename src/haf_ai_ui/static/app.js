@@ -234,6 +234,20 @@ function showAnswer(entry) {
   return cited.size;
 }
 
+// The logo leads to the start of the page without a reload, which would lose the earlier answers.
+function goHome(event) {
+  // A new tab is the browser's to open, and a question being answered is left by a real reload.
+  if (event.ctrlKey || event.metaKey || event.shiftKey || $("status").className === "busy") return;
+  event.preventDefault();
+  current = null;
+  $("result").hidden = $("found").hidden = true;
+  $("ask-form").className = "";
+  showEarlier();
+  showStart(true);
+  setStatus(closed);
+  scrollTo(0, 0);
+}
+
 async function ask(event) {
   event.preventDefault();
   const question = $("question").value.trim();
@@ -380,6 +394,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const example = event.target.closest("button");
     if (example) fillQuestion(example.lastElementChild.textContent);
   });
+  $("home").addEventListener("click", goHome);
   $("edit").addEventListener("click", () => fillQuestion($("asked-question").textContent));
   $("copy-link").addEventListener("click", copyLink);
   $("copy-answer").addEventListener("click", copyAnswer);
