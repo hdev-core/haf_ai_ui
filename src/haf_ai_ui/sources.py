@@ -39,7 +39,7 @@ COMMUNITY_TEXT_CHARS = 600
 MAX_RESULT_CHARS = 12_000
 # The path of a raw report on the node (static/app.js safeLink has the same).
 REPORT_LINK_RE = re.compile(
-    r"\A/(?:hafbe-api|haf-stats-api)(?:/[a-z0-9][a-z0-9.-]{0,40}){1,5}(?:\?[A-Za-z0-9=&%+._-]{1,300})?\Z"
+    r"\A/(?:hafbe-api|haf-stats-api|hafah-api)(?:/[a-z0-9][a-z0-9.-]{0,40}){1,5}(?:\?[A-Za-z0-9=&%+._-]{1,300})?\Z"
 )
 MAX_SOURCES = 40
 TITLE_CHARS = 200

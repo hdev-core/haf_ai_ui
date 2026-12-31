@@ -307,9 +307,21 @@ async def test_an_expired_proxy_is_found_in_a_report(hafai: FakeHafAi) -> None:
     assert outcome.sources[0]["link"].startswith("https://testapi.hivescan.info/hafbe-api/block-search?")
 
 
+async def test_a_large_stake_move_names_the_account(hafai: FakeHafAi) -> None:
+    model = ScriptedModel([tool_turn(("stake_moves", {"kind": "matured", "limit": 50})),
+                           text_turn("It was honey-swap, with 200,516 HP [1].")])
+    asker = make_asker(model, hafai)
+    asker.reports_url = "https://testapi.hivescan.info"
+    outcome = await asker.ask("a big stakeholder had their powerup mature, who was it ?")
+    assert hafai.calls == [("stake_moves", {"kind": "matured", "limit": 20})]
+    assert outcome.status == "ok" and outcome.sources[0]["title"].startswith("Largest Hive power-ups that matured")
+    assert outcome.sources[0]["link"] == "https://testapi.hivescan.info/hafah-api/blocks/112992274/operations"
+
+
 def test_the_report_descriptions_name_every_choice_haf_ai_offers() -> None:
     schemas = {t["name"]: t["inputSchema"]["properties"] for t in fixture("tools_list")["result"]["tools"]}
-    for tool, argument in (("proposals", "status"), ("network_stats", "report"), ("network_stats", "granularity")):
+    for tool, argument in (("stake_moves", "kind"), ("proposals", "status"), ("network_stats", "report"),
+                           ("network_stats", "granularity")):
         choices = [c for c in schemas[tool][argument]["enum"] if c]
         assert len(choices) >= 3 and all(f"'{c}'" in TOOL_DESCRIPTIONS[tool] for c in choices), (tool, argument)
 
@@ -373,7 +385,7 @@ async def test_a_tool_added_to_a_running_haf_ai_is_noticed(hafai: FakeHafAi, mon
 
 
 def test_a_haf_ai_without_reports_still_works() -> None:
-    reports = {"witnesses", "proposals", "network_stats", "expired_votes"}
+    reports = {"witnesses", "proposals", "network_stats", "expired_votes", "stake_moves"}
     old = [t for t in fixture("tools_list")["result"]["tools"] if t["name"] not in reports]
     assert [t["name"] for t in tools_for_model(old)] == [n for n in EXPOSED_TOOLS if n not in reports]
 
